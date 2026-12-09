@@ -4,7 +4,7 @@
    and adds JSON-LD (WebSite + Organization on the home page, BreadcrumbList elsewhere). */
 (function(){
 function run(){
-const SITE = 'https://app.alluraevents.com';   // production origin — change here and in sitemap.xml / robots.txt
+const SITE = 'https://apple2737717.github.io/allura-events-app';   // production URL (GitHub Pages project site) — change here and in sitemap.xml / robots.txt
 const NAME = 'Allura Events';
 const LOGO = SITE + '/assets/brand/allura-events-logo.png';
 const IMG  = SITE + '/assets/media/hero-street.webp';

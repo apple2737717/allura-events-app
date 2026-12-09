@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /_netlify-deploy.zip
 
-Sitemap: https://app.alluraevents.com/sitemap.xml
+Sitemap: https://apple2737717.github.io/allura-events-app/sitemap.xml
