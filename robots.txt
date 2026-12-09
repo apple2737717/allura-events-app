@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /_netlify-deploy.zip
+
+Sitemap: https://app.alluraevents.com/sitemap.xml

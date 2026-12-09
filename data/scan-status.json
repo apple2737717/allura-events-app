@@ -1,0 +1,28 @@
+{
+  "lastRun": "2026-12-05T11:00:02.745Z",
+  "finishedAt": "2026-12-05T11:18:19.976Z",
+  "stats": {
+    "http": {
+      "requests": 619,
+      "notModified": 0,
+      "sameBody": 31,
+      "changed": 576,
+      "errors": 11
+    },
+    "store": {
+      "new": 1202,
+      "merged": 5,
+      "updated": 20,
+      "unchanged": 14687
+    }
+  },
+  "errors": [],
+  "upcoming": 19169,
+  "exported": 20745,
+  "totalEvents": 20745,
+  "listingsBySource": {
+    "allevents": 285,
+    "eventseye": 20654,
+    "luma": 34
+  }
+}
