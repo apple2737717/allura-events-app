@@ -405,10 +405,10 @@ P.city = ()=>{
   const evs=AE.EVENTS.filter(e=>e.city===c.slug);
   const list = evs.length?evs:AE.EVENTS.filter(e=>e.country===c.country||true).slice(0,12);
   const feats=list.filter(e=>e.pick||e.featured).slice(0,6); const slides=feats.length?feats:list.slice(0,4);
-  document.title=`Explore Upcoming Events and Activities in ${c.name} | Allura Events`;
+  document.title=`Things to Do & Events in ${c.name} | Allura Events`;
   const near=AE.CITIES.filter(x=>x.slug!==c.slug&&x.slug!=='online').slice(0,8);
   return subnav(c.slug,'')+`<div class="wrap">
-    <section class="feat-car" id="car"><button class="car-arrow l" data-car="-1"><i class="fa fa-angle-left"></i></button><button class="car-arrow r" data-car="1"><i class="fa fa-angle-right"></i></button>
+    <section class="feat-car" id="car"><button class="car-arrow l" data-car="-1" aria-label="Previous"><i class="fa fa-angle-left"></i></button><button class="car-arrow r" data-car="1" aria-label="Next"><i class="fa fa-angle-right"></i></button>
       ${slides.map((e,i)=>`<div class="feat-slide ${i?'':'on'}"><a class="img" href="${L.ev(e.id)}">${cover(e,true)}</a><div>
         <span class="pick">🏅 ${e.pick?'Editor\'s pick':'Featured'}</span><h2>${esc(e.title)}</h2><div class="when">${fmtDate(e.date)} • ${e.time}</div>
         <div class="act"><a class="btn btn-dark" href="${L.ev(e.id)}" style="border-radius:3px">Find Tickets</a>${faces(+e.id)}<span>${e.interested}+ Interested</span><span class="ft"><i class="fa fa-info-circle"></i> Featured</span></div></div></div>`).join('')}
@@ -527,7 +527,7 @@ P.event = ()=>{
   const related=AE.EVENTS.filter(x=>x.id!==e.id&&(x.city===e.city||x.cat===e.cat)).slice(0,4);
   const C=catOf(e.cat)||{name:'Events'};
   return subnav(e.city,'')+`<div class="sticky-ev" id="stickyEv"><div class="wrap"><div class="th" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div><div><b>${esc(e.title)}</b><span><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)} • ${e.time} to 10:00 PM</span></div>
-    <div class="right"><button class="star-btn ${s?'on':''}" data-save="${e.id}" style="position:static;box-shadow:none"><i class="fa fa-star${s?'':'-o'}"></i></button><button class="star-btn" data-share style="position:static;box-shadow:none"><i class="fa fa-share-square-o"></i></button><button class="btn btn-ticket" data-tickets>Tickets</button></div></div></div>
+    <div class="right"><button class="star-btn ${s?'on':''}" data-save="${e.id}" aria-label="Save event" style="position:static;box-shadow:none"><i class="fa fa-star${s?'':'-o'}"></i></button><button class="star-btn" data-share aria-label="Share event" style="position:static;box-shadow:none"><i class="fa fa-share-square-o"></i></button><button class="btn btn-ticket" data-tickets>Tickets</button></div></div></div>
   <div class="wrap">
     <div class="ev-banner"><div class="blur" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div><div class="main">${cover(e,true)}</div></div>
     <div class="ev-layout"><div>
@@ -557,7 +557,7 @@ P.event = ()=>{
       <section class="sec"><h2 class="sec-title">You may also like</h2>${grid(related)}</section>
     </div>
     <aside>
-      <div class="side-card"><div class="reserve-top">Reserve your spot<span class="icons"><button data-save="${e.id}" class="${s?'on':''}"><i class="fa fa-star${s?'':'-o'}"></i></button><button data-share><i class="fa fa-share-square-o"></i></button></span></div>
+      <div class="side-card"><div class="reserve-top">Reserve your spot<span class="icons"><button data-save="${e.id}" aria-label="Save event" class="${s?'on':''}"><i class="fa fa-star${s?'':'-o'}"></i></button><button data-share aria-label="Share event"><i class="fa fa-share-square-o"></i></button></span></div>
         <button class="btn btn-ticket btn-block" data-tickets style="height:40px">Tickets</button>
         <div class="going">${faces(+e.id+2)}<a href="#" id="whoGoing">See who's going <i class="fa fa-long-arrow-right"></i></a></div>
         <b style="color:var(--head);font-size:14px">${e.interested}+ people are going</b><p class="muted" style="margin:6px 0 0">Join ${esc(C.name.toLowerCase())} fans from ${esc(e.cityName)} attending this event</p>

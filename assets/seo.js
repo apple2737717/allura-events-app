@@ -63,6 +63,11 @@ if(page==='city' || page==='category'){
 }
 desc = cut(desc);
 
+/* event titles: keep under ~60 chars so search results don't truncate them */
+if(page==='event'){
+  const e=(AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
+  if(e){ const t1=`${e.title} in ${e.cityName} | ${NAME}`; document.title = t1.length<=60 ? t1 : `${e.title} | ${NAME}`; }
+}
 const title = clean(document.title);
 meta('name','description',desc);
 link('canonical',canonical);
@@ -72,6 +77,30 @@ meta('property','og:description',desc);
 meta('property','og:url',canonical);
 meta('name','twitter:title',title);
 meta('name','twitter:description',desc);
+meta('property','og:image:width','2500');
+meta('property','og:image:height','1667');
+meta('property','og:image:alt',NAME+' – events, festivals and trade shows near you');
+meta('name','twitter:image:alt',NAME+' – events, festivals and trade shows near you');
+
+/* schema.org Event for a demo event */
+function eventLd(e, url){
+  const off={'@type':'Offer',url,price:String(e.price||0),priceCurrency:e.currency||'USD',availability:'https://schema.org/InStock'};
+  return {'@type':'Event',name:e.title,url,startDate:e.date,eventStatus:'https://schema.org/EventScheduled',
+    eventAttendanceMode:'https://schema.org/OfflineEventAttendanceMode',image:[IMG],
+    description:`${e.title} at ${e.venue}, ${e.cityName}.`,
+    location:{'@type':'Place',name:e.venue,address:{'@type':'PostalAddress',streetAddress:e.address||e.venue,addressLocality:e.cityName,addressCountry:e.country}},
+    organizer:{'@type':'Organization',name:e.host||NAME,url:SITE+'/'},offers:off};
+}
+/* schema.org Event for a trade show from data/tradeshows.json */
+function showLd(t){
+  const url=SITE+'/tradeshows.html?id='+t.id;
+  const o={'@type':'Event',name:t.name,url,startDate:t.start,eventStatus:'https://schema.org/EventScheduled',
+    eventAttendanceMode:'https://schema.org/OfflineEventAttendanceMode',image:[IMG],
+    location:{'@type':'Place',name:t.venue||t.city||'TBA',address:{'@type':'PostalAddress',addressLocality:t.city||undefined,addressCountry:t.country||undefined}}};
+  if(t.end) o.endDate=t.end;
+  if(t.organizer) o.organizer={'@type':'Organization',name:t.organizer,url:t.website||undefined};
+  return o;
+}
 
 /* structured data */
 if(page==='home'){
@@ -90,6 +119,24 @@ if(page==='home'){
   }
   crumbs.push({name:h1||title.replace(/\s*\|\s*Allura Events$/,''),url:canonical});
   ld({'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:crumbs.map((c,i)=>({'@type':'ListItem',position:i+1,name:c.name,item:c.url}))});
+
+  /* rich-result data for the page's main content */
+  const live=e=>new Date(e.date)>=new Date(Date.now()-864e5);
+  if(page==='event'){
+    const e=(AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
+    if(e) ld({'@context':'https://schema.org',...eventLd(e,canonical)});
+  }else if(page==='city' || page==='category'){
+    const c=qs.get('c'), cat=qs.get('cat');
+    const list=(AE.EVENTS||[]).filter(e=>live(e)&&(!c||e.city===c)&&(page!=='category'||!cat||e.cat===cat||(AE.matchCat&&AE.matchCat(e,cat)))).slice(0,20);
+    if(list.length) ld({'@context':'https://schema.org','@type':'ItemList',name:h1||title,itemListElement:list.map((e,i)=>({'@type':'ListItem',position:i+1,url:SITE+'/event.html?id='+e.id}))});
+  }else if(page==='tradeshows' && window.AEUI && window.AEUI.loadTradeshows){
+    window.AEUI.loadTradeshows().then(d=>{
+      const today=new Date().toISOString().slice(0,10);
+      const list=d.events.filter(t=>!t.past&&t.start&&t.precision!=='month'&&t.start>=today).sort((a,b)=>a.start<b.start?-1:1).slice(0,20);
+      if(list.length) ld({'@context':'https://schema.org','@type':'ItemList',name:'Upcoming trade shows and expos',
+        itemListElement:list.map((t,i)=>({'@type':'ListItem',position:i+1,item:showLd(t)}))});
+    }).catch(()=>{});
+  }
 }
 }
 /* app.js renders on DOMContentLoaded; registering after it means we run once the page is built */
