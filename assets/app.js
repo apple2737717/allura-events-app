@@ -112,33 +112,71 @@ const tsDecode=(x,today=new Date().toISOString().slice(0,10))=>x.name?{...x,past
   sources:(x.so||[]).map(s=>({source:s[0],label:TS_LABEL[s[0]]||s[0],url:s[1],calendar:s[2]||null,calendarId:s[3]||null})),
   ...(x.description!=null&&{description:x.description}),...(x.address!=null&&{address:x.address}),
   ...(x.lat!=null&&{lat:x.lat,lng:x.lng}),...(x.image!=null&&{image:x.image}),...(x.im&&{image:x.im})});   // im: picture URL in tradeshows-first.json
-/* the trade show list. data/tradeshows-first.json says how many pieces it comes in (data/tradeshows/l-000.json…, 5000 shows each);
-   they download side by side and onPart({events,loaded,chunks,count}) hears each time the list grows (pieces are added in order,
-   so the shows so far are always the start of the list). Older data without pieces: the single data/tradeshows.json. */
+/* the trade show list. data/tradeshows-first.json says how many pieces it comes in (data/tradeshows/l-000.json…, 5000 shows each)
+   and which version of the data they are (generatedAt); they download side by side and onPart({events,loaded,chunks,count})
+   hears each time the list grows (pieces are added in order, so the shows so far are always the start of the list).
+   Older data without pieces: the single data/tradeshows.json.
+   Saved copy: the pieces are kept in this browser (Cache Storage, one data version at a time). A repeat visit shows the saved
+   list at once with nothing to download; the newest version is checked in the background and, once the scanner has written a
+   newer one, downloaded and swapped in (the 'ae:tradeshows' event tells the page). Piece URLs carry the version (?v=), so a
+   site update that leaves the data alone never makes anyone download the list again. */
 let tsFirstP=null;
 const tsFirstRaw=()=>tsFirstP||(tsFirstP=fetch('data/tradeshows-first.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null));
 const tsParts=new Set();
+const TS_STORE='ae-tradeshows', TS_VER='ae.tsList';
+const tsPieceUrl=(k,v)=>`data/tradeshows/l-${String(k).padStart(3,'0')}.json?v=${encodeURIComponent(v)}`;
+const tsStoreOpen=()=>{ try{ return 'caches' in window?caches.open(TS_STORE).catch(()=>null):Promise.resolve(null); }catch(e){ return Promise.resolve(null); } };
+// a complete version is saved: remember it, and drop every other version's pieces
+const tsKept=f=>{ try{ localStorage.setItem(TS_VER,JSON.stringify({v:f.generatedAt,chunks:f.chunks})); }catch(e){ return; }
+  const tag='v='+encodeURIComponent(f.generatedAt);
+  tsStoreOpen().then(c=>c&&c.keys().then(ks=>ks.forEach(q=>{ if(!q.url.endsWith(tag)) c.delete(q); }))).catch(()=>{}); };
+let tsSavedP=null;
+// the saved list as {generatedAt, parts}, or null (none yet, incomplete, or this browser keeps no Cache Storage)
+const tsSaved=()=>tsSavedP||(tsSavedP=(async()=>{
+  let ver=null; try{ ver=JSON.parse(localStorage.getItem(TS_VER)||'null'); }catch(e){}
+  if(!ver||!ver.v||!ver.chunks) return null;
+  const c=await tsStoreOpen(); if(!c) return null;
+  const rs=await Promise.all(Array.from({length:ver.chunks},(_,k)=>c.match(tsPieceUrl(k,ver.v))));
+  if(rs.some(r=>!r)) return null;
+  return {generatedAt:ver.v, parts:await Promise.all(rs.map(r=>r.json()))};
+})().catch(()=>null));
+// download every piece of version f, saving each; onGrow(events,n) hears the list grow in order. Resolves the decoded list.
+function tsDownload(f,today,onGrow){
+  const store=tsStoreOpen(), parts=new Array(f.chunks); let ready=0, saved=0;
+  return Promise.all(Array.from({length:f.chunks},(_,k)=>{ const u=tsPieceUrl(k,f.generatedAt);
+    return fetch(u).then(r=>{ if(!r.ok) throw new Error('no data');
+      const copy=r.clone(); store.then(c=>c&&c.put(u,copy).then(()=>{ if(++saved===f.chunks) tsKept(f); })).catch(()=>{});
+      return r.json();
+    }).then(a=>{
+      parts[k]=a.map(x=>tsDecode(x,today));
+      let n=ready; while(n<parts.length&&parts[n]) n++;
+      if(n>ready){ ready=n; if(onGrow&&n<parts.length) onGrow(parts.slice(0,n).flat().filter(tsLive),n); }
+    }); })).then(()=>parts.flat());
+}
 function loadTradeshows(onPart){
   if(onPart){ if(tsCache) onPart({events:tsCache.events,loaded:1,chunks:1,count:tsCache.events.length}); else tsParts.add(onPart); }
   if(tsPromise) return tsPromise;
-  const today=new Date().toISOString().slice(0,10), getJ=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()});
-  tsPromise=tsFirstRaw().then(f=>{
-    if(!f||!f.chunks) return getJ('data/tradeshows.json').then(d=>({generatedAt:d.generatedAt,list:d.events.map(x=>tsDecode(x,today))}));
-    const parts=new Array(f.chunks); let ready=0;
-    return Promise.all(Array.from({length:f.chunks},(_,k)=>getJ(`data/tradeshows/l-${String(k).padStart(3,'0')}.json`).then(a=>{
-      parts[k]=a.map(x=>tsDecode(x,today));
-      let n=ready; while(n<parts.length&&parts[n]) n++;
-      if(n>ready&&n<parts.length){ ready=n; const events=parts.slice(0,n).flat().filter(tsLive); tsParts.forEach(cb=>{try{cb({events,loaded:n,chunks:f.chunks,count:f.count})}catch(e){console.error(e)}}); }
-    }))).then(()=>({generatedAt:f.generatedAt,list:parts.flat()}));
-  }).then(({generatedAt,list})=>{
-    const events=list.filter(tsLive);
-    tsCache={generatedAt,count:events.length,events,upcoming:events.length}; tsParts.clear(); return tsCache;
-  });
+  const today=new Date().toISOString().slice(0,10);
+  const done=(generatedAt,list)=>{ const events=list.filter(tsLive); return {generatedAt,count:events.length,events,upcoming:events.length}; };
+  tsPromise=tsSaved().then(s=>{
+    if(s){
+      // the saved copy now; a moment later, quietly fetch a newer version if there is one and hand it to the page
+      setTimeout(()=>tsFirstRaw().then(f=>{ if(!f||!f.chunks||f.generatedAt===s.generatedAt) return;
+        return tsDownload(f,today).then(list=>{ tsCache=done(f.generatedAt,list); document.dispatchEvent(new CustomEvent('ae:tradeshows',{detail:tsCache})); });
+      }).catch(()=>{}),1500);
+      return done(s.generatedAt,s.parts.flat().map(x=>tsDecode(x,today)));
+    }
+    return tsFirstRaw().then(f=>{
+      if(!f||!f.chunks) return fetch('data/tradeshows.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).then(d=>done(d.generatedAt,d.events.map(x=>tsDecode(x,today))));
+      return tsDownload(f,today,(events,n)=>tsParts.forEach(cb=>{try{cb({events,loaded:n,chunks:f.chunks,count:f.count})}catch(e){console.error(e)}}))
+        .then(list=>done(f.generatedAt,list));
+    });
+  }).then(c=>{ tsCache=c; tsParts.clear(); return c; });
   tsPromise.catch(()=>{tsPromise=null;tsParts.clear()});
   return tsPromise;
 }
 /* the first ~400 shows in list order (data/tradeshows-first.json): enough for the Trade Shows page's first screen while the
-   pieces download. Resolves null when the file is missing (older data) or the full list is already in. */
+   pieces download (or the saved copy is read). Resolves null when the file is missing (older data) or the full list is already in. */
 function loadTradeshowsFirst(){
   if(tsCache) return Promise.resolve(null);
   const today=new Date().toISOString().slice(0,10);

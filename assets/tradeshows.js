@@ -362,14 +362,19 @@ PAGES.tradeshows.after = async () => {
   }catch(e){ PARTIAL=0; $('#tsBody').innerHTML='<div class="empty"><i class="fa fa-exclamation-circle"></i>No trade show data yet. Run <code>node scan.mjs</code> in tradeshow-scanner.</div>'; return; }
   PARTIAL=0; ctrls().forEach(c=>c.disabled=false); $('#fQ').placeholder='Search shows, cities, industries, organisers…'; $('.ts-filters').classList.remove('ts-loading');
 
-  const count=(arr)=>{const c={};arr.forEach(v=>v&&(c[v]=(c[v]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1])};
-  const cityCounts={}; ALL.forEach(e=>{if(e.past||!e.city)return;const k=cityKey(e.city);(cityCounts[k] ||= {n:0,label:e.city.split(/[,(]/)[0].trim()}).n++});
-  $('#fCity').innerHTML+=Object.entries(cityCounts).sort((a,b)=>b[1].n-a[1].n).slice(0,400).map(([k,v])=>`<option value="${esc(v.label)}">${esc(v.label)} (${v.n})</option>`).join('');
-  if(F.city && ![...$('#fCity').options].some(o=>o.value===F.city)) $('#fCity').insertAdjacentHTML('beforeend',`<option value="${esc(F.city)}">${esc(F.city)}</option>`);
-  $('#fCountry').innerHTML+=count(ALL.filter(e=>!e.past).map(e=>e.country)).map(([k,n])=>`<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('');
-  $('#fInd').innerHTML+=count(ALL.flatMap(e=>(e.industries||'').split(', '))).map(([k,n])=>`<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('');
-  const thisMonth=key(new Date()).slice(0,7);
-  $('#fWhenMonths').innerHTML=[...new Set(ALL.map(e=>(e.start||'').slice(0,7)).filter(k=>k&&k>=thisMonth))].sort().map(k=>{const [y,m]=k.split('-');return `<option value="m:${k}">${MONTH_FULL[+m-1]} ${y}</option>`}).join('');
+  // filter menus with their counts (run again when a newer list replaces the saved one)
+  const fillFilters=()=>{
+    const count=(arr)=>{const c={};arr.forEach(v=>v&&(c[v]=(c[v]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1])};
+    const cityCounts={}; ALL.forEach(e=>{if(e.past||!e.city)return;const k=cityKey(e.city);(cityCounts[k] ||= {n:0,label:e.city.split(/[,(]/)[0].trim()}).n++});
+    $('#fCity').innerHTML='<option value="">All cities</option>'+Object.entries(cityCounts).sort((a,b)=>b[1].n-a[1].n).slice(0,400).map(([k,v])=>`<option value="${esc(v.label)}">${esc(v.label)} (${v.n})</option>`).join('');
+    if(F.city && ![...$('#fCity').options].some(o=>o.value===F.city)) $('#fCity').insertAdjacentHTML('beforeend',`<option value="${esc(F.city)}">${esc(F.city)}</option>`);
+    $('#fCountry').innerHTML='<option value="">All countries</option>'+count(ALL.filter(e=>!e.past).map(e=>e.country)).map(([k,n])=>`<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('');
+    $('#fInd').innerHTML='<option value="">All industries</option>'+count(ALL.flatMap(e=>(e.industries||'').split(', '))).map(([k,n])=>`<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('');
+    const thisMonth=key(new Date()).slice(0,7);
+    $('#fWhenMonths').innerHTML=[...new Set(ALL.map(e=>(e.start||'').slice(0,7)).filter(k=>k&&k>=thisMonth))].sort().map(k=>{const [y,m]=k.split('-');return `<option value="m:${k}">${MONTH_FULL[+m-1]} ${y}</option>`}).join('');
+    $('#fCity').value=F.city; $('#fCountry').value=F.country; $('#fInd').value=F.industry;
+  };
+  fillFilters();
 
   const bind=(id,k)=>{const el=$(id);el.value=F[k];el.oninput=el.onchange=()=>{F[k]=el.value;SHOWN=PER;draw()}};
   bind('#fQ','q');bind('#fCountry','country');bind('#fCity','city');bind('#fInd','industry');bind('#fSrc','source');
@@ -392,6 +397,9 @@ PAGES.tradeshows.after = async () => {
   $('#tsClear').onclick=()=>{for(const k in F)F[k]='';['#fQ','#fCountry','#fCity','#fInd','#fSrc','#fDur'].forEach(s=>$(s).value='');syncWhen();draw()};
   $('#tsSub').onclick=subscribeModal;
   document.addEventListener('ae:boosts',draw);
+  // the page opened on this browser's saved list and a newer one has just downloaded: swap it in where the reader is
+  document.addEventListener('ae:tradeshows',ev=>{ if(!document.getElementById('tsBody')) return;
+    ALL=keepPics(ev.detail.events); fillFilters(); syncWhen(); const y=scrollY; draw(); scrollTo(0,y); });
   { const y=scrollY; draw(); scrollTo(0,y); }   // swap in the full list without moving the reader
 };
 /* =====================================================================
