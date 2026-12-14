@@ -14,9 +14,9 @@ const qs = new URLSearchParams(location.search);
 const file = location.pathname.split('/').pop() || 'index.html';
 
 /* pages that are personal, transactional or endless search permutations: keep out of the index */
-const NOINDEX = ['account','alerts','create','recommended','search','compare'];
+const NOINDEX = ['calendar','account','alerts','create','recommended','search','compare'];
 /* query params that change the page's content (everything else — utm, view, filters — is dropped from the canonical) */
-const KEEP = {city:['c'], category:['c','cat'], event:['id'], info:['p'], tradeshows:[]};
+const KEEP = {event:['id'], info:['p'], tradeshows:[]};
 
 const clean = s => String(s||'').replace(/\s+/g,' ').trim();
 const cut = (s,n=158) => (s=clean(s)).length<=n ? s : s.slice(0,n-1).replace(/\s+\S*$/,'')+'…';
@@ -47,12 +47,7 @@ const canonical = SITE + path + (p.toString()?'?'+p:'');
 const h1 = clean(document.querySelector('#app h1')?.textContent);
 let desc = document.head.querySelector('meta[name="description"]')?.content || '';
 const AE = window.AE || {};
-if(page==='city' || page==='category'){
-  const city = (AE.CITIES||[]).find(c=>c.slug===qs.get('c'));
-  const where = city ? (city.country?`${city.name}, ${city.country}`:city.name) : '';
-  if(h1 && page==='city') desc = `${h1}: concerts, festivals, parties, workshops and things to do${where?` in ${where}`:''}. Browse dates, venues and tickets on ${NAME}.`;
-  if(h1 && page==='category') desc = `${h1}: the best upcoming events${where?` in ${where}`:''}, with dates, venues and tickets. Save favourites and get reminders on ${NAME}.`;
-}else if(page==='event'){
+if(page==='event'){
   const e = (AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
   if(e){
     const when = new Date(e.date).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
@@ -93,7 +88,7 @@ function eventLd(e, url){
 }
 /* schema.org Event for a trade show from data/tradeshows.json */
 function showLd(t){
-  const url=SITE+'/tradeshows.html?id='+t.id;
+  const url=SITE+'/event.html?id=ts-'+t.id;
   const o={'@type':'Event',name:t.name,url,startDate:t.start,eventStatus:'https://schema.org/EventScheduled',
     eventAttendanceMode:'https://schema.org/OfflineEventAttendanceMode',image:[IMG],
     location:{'@type':'Place',name:t.venue||t.city||'TBA',address:{'@type':'PostalAddress',addressLocality:t.city||undefined,addressCountry:t.country||undefined}}};
@@ -109,14 +104,15 @@ if(page==='home'){
     {'@type':'WebSite','@id':SITE+'/#website',name:NAME,url:SITE+'/',publisher:{'@id':SITE+'/#org'},
      potentialAction:{'@type':'SearchAction',target:{'@type':'EntryPoint',urlTemplate:SITE+'/search.html?q={search_term_string}'},'query-input':'required name=search_term_string'}}
   ]});
+  /* the home page also carries the city page: its event list and FAQ */
+  const evUrls=[...new Set([...document.querySelectorAll('#sceneGrid a[href*="event.html?id="]')].map(a=>a.getAttribute('href')))].slice(0,20);
+  if(evUrls.length) ld({'@context':'https://schema.org','@type':'ItemList',name:clean(document.querySelector('#whatsOn')?.firstChild?.textContent)||'Events',
+    itemListElement:evUrls.map((u,i)=>({'@type':'ListItem',position:i+1,url:SITE+'/'+u.replace(/^\.?\//,'')}))});
+  const faqs=[...document.querySelectorAll('#app .faq details')].map(d=>[clean(d.querySelector('summary')?.textContent),clean(d.querySelector('p')?.textContent)]).filter(f=>f[0]&&f[1]);
+  if(faqs.length) ld({'@context':'https://schema.org','@type':'FAQPage',mainEntity:faqs.map(f=>({'@type':'Question',name:f[0],acceptedAnswer:{'@type':'Answer',text:f[1]}}))});
 }else if(!NOINDEX.includes(page)){
+  /* city and category pages are gone, so every crumb trail is Home > this page */
   const crumbs=[{name:'Home',url:SITE+'/'}];
-  const city=(AE.CITIES||[]).find(c=>c.slug===qs.get('c'));
-  if((page==='category') && city) crumbs.push({name:city.name,url:SITE+'/city.html?c='+city.slug});
-  if(page==='event'){
-    const e=(AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
-    if(e) crumbs.push({name:e.cityName,url:SITE+'/city.html?c='+e.city});
-  }
   crumbs.push({name:h1||title.replace(/\s*\|\s*Allura Events$/,''),url:canonical});
   ld({'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:crumbs.map((c,i)=>({'@type':'ListItem',position:i+1,name:c.name,item:c.url}))});
 
@@ -125,10 +121,6 @@ if(page==='home'){
   if(page==='event'){
     const e=(AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
     if(e) ld({'@context':'https://schema.org',...eventLd(e,canonical)});
-  }else if(page==='city' || page==='category'){
-    const c=qs.get('c'), cat=qs.get('cat');
-    const list=(AE.EVENTS||[]).filter(e=>live(e)&&(!c||e.city===c)&&(page!=='category'||!cat||e.cat===cat||(AE.matchCat&&AE.matchCat(e,cat)))).slice(0,20);
-    if(list.length) ld({'@context':'https://schema.org','@type':'ItemList',name:h1||title,itemListElement:list.map((e,i)=>({'@type':'ListItem',position:i+1,url:SITE+'/event.html?id='+e.id}))});
   }else if(page==='tradeshows' && window.AEUI && window.AEUI.loadTradeshows){
     window.AEUI.loadTradeshows().then(d=>{
       const today=new Date().toISOString().slice(0,10);

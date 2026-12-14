@@ -1,28 +1,43 @@
 {
-  "lastRun": "2026-12-05T11:00:02.745Z",
-  "finishedAt": "2026-12-05T11:18:19.976Z",
+  "lastRun": "2026-12-13T13:39:15.827Z",
+  "finishedAt": "2026-12-13T13:39:21.997Z",
   "stats": {
-    "http": {
-      "requests": 619,
-      "notModified": 0,
-      "sameBody": 31,
-      "changed": 576,
-      "errors": 11
-    },
     "store": {
-      "new": 1202,
-      "merged": 5,
-      "updated": 20,
-      "unchanged": 14687
+      "new": 68,
+      "merged": 0,
+      "updated": 0,
+      "unchanged": 59462,
+      "endedSkipped": 0
+    },
+    "purged": {
+      "cutoff": "2026-12-12",
+      "tradeShows": {
+        "events": 0,
+        "listings": 0
+      },
+      "allevents": {
+        "cutoff": "2026-12-12",
+        "ended": 0,
+        "gone": 0
+      },
+      "luma": {
+        "cutoff": "2026-12-12",
+        "ended": 0,
+        "gone": 0
+      }
     }
   },
   "errors": [],
-  "upcoming": 19169,
-  "exported": 20745,
-  "totalEvents": 20745,
+  "upcoming": 82929,
+  "exported": 82929,
+  "totalEvents": 82929,
   "listingsBySource": {
-    "allevents": 285,
-    "eventseye": 20654,
-    "luma": 34
+    "allevents": 51746,
+    "auma": 4408,
+    "bvents": 2294,
+    "eventseye": 18792,
+    "luma": 8050,
+    "tradegov": 18,
+    "tsnn": 4931
   }
 }

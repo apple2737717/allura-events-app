@@ -26,8 +26,11 @@ const BOOSTS = [
 const monthKey = () => new Date().toISOString().slice(0,7);
 
 /* ---------- plan state ---------- */
-const sub = () => S.get('pro', null);
-const tier = () => { const s=sub(); return s && new Date(s.renews) > new Date() ? s.plan : 'free'; };
+/* test account: always eventsPro while signed in with this email */
+const PRO_EMAILS = ['test@gmail.com'];
+const isProEmail = () => { const u=S.get('user',null); return !!(u&&u.email&&PRO_EMAILS.includes(String(u.email).trim().toLowerCase())); };
+const sub = () => S.get('pro', null) || (isProEmail() ? {plan:'pro',billing:'m',since:new Date().toISOString(),renews:'2099-12-31T00:00:00.000Z',trial:false} : null);
+const tier = () => { const s=sub(); if(isProEmail() && (!s || s.plan==='free')) return 'pro'; return s && new Date(s.renews) > new Date() ? s.plan : 'free'; };
 const isPro = () => tier() !== 'free';
 const lim = k => LIMITS[tier()][k];
 const planName = () => PLANS[tier()].name;
@@ -119,7 +122,7 @@ async function renderSpotlight(el){
   const items=[];
   for(const b of active){
     if(b.kind==='event'){const e=AE.EVENTS.find(x=>x.id===b.id); if(e) items.push({sponsored:true,html:card(e).replace('<li class="ev-card">','<li class="ev-card spons">')})}
-    else { try{const d=await loadTradeshows();const t=d.events.find(x=>x.id==b.id);if(t)items.push({sponsored:true,html:`<li class="ev-card spons"><a class="ev-thumb" href="tradeshows.html?id=${t.id}"><div class="cover ts-cover"><span>🏢</span><b>${esc(tsName(t.name))}</b></div><span class="ev-badge">Sponsored</span></a><div class="ev-meta"><div class="ev-date"><i class="fa fa-calendar-o"></i> ${t.start||'Date TBA'}</div><h3><a href="tradeshows.html?id=${t.id}">${esc(tsName(t.name))}</a></h3><div class="ev-loc">${esc([t.city,t.country].filter(Boolean).join(', '))}</div></div></li>`})}catch(e){} }
+    else { try{const d=await loadTradeshows();const t=d.events.find(x=>x.id==b.id);if(t)items.push({sponsored:true,html:`<li class="ev-card spons"><a class="ev-thumb" href="event.html?id=ts-${t.id}"><div class="cover ts-cover"><span>🏢</span><b>${esc(tsName(t.name))}</b></div><span class="ev-badge">Sponsored</span></a><div class="ev-meta"><div class="ev-date"><i class="fa fa-calendar-o"></i> ${t.start||'Date TBA'}</div><h3><a href="event.html?id=ts-${t.id}">${esc(tsName(t.name))}</a></h3><div class="ev-loc">${esc([t.city,t.country].filter(Boolean).join(', '))}</div></div></li>`})}catch(e){} }
   }
   const sponsoredCount=items.length;
   AE.EVENTS.filter(e=>e.pick&&U().isLive(e)).slice(0,Math.max(0,3-items.length)).forEach(e=>items.push({html:card(e)}));
@@ -175,7 +178,7 @@ async function renderBell(el){
       let d=document.getElementById('bellMenu'); if(d){d.remove();return}
       const {esc,tsName}=U(); d=document.createElement('div');d.id='bellMenu';d.className='user-menu bell-menu';
       d.innerHTML=`<div class="um-head"><b>Your alerts</b><span>${s.total} new matching show${s.total===1?'':'s'}</span></div>`+
-        s.items.map(x=>`<div class="bm-a"><b>${esc(x.a.name)}</b> <small>${x.fresh.length} new · ${x.matches.length} upcoming</small>${x.fresh.slice(0,3).map(e=>`<a href="tradeshows.html?id=${e.id}"><i class="fa fa-building-o"></i>${esc(tsName(e.name))}</a>`).join('')}</div>`).join('')+
+        s.items.map(x=>`<div class="bm-a"><b>${esc(x.a.name)}</b> <small>${x.fresh.length} new · ${x.matches.length} upcoming</small>${x.fresh.slice(0,3).map(e=>`<a href="event.html?id=ts-${e.id}"><i class="fa fa-building-o"></i>${esc(tsName(e.name))}</a>`).join('')}</div>`).join('')+
         `<a href="alerts.html"><i class="fa fa-cog"></i>Manage alerts</a>`;
       el.style.position='relative'; el.appendChild(d);
     };
@@ -316,8 +319,8 @@ PAGES.compare.after = async () => {
     const until=e=>e.start?Math.max(0,Math.ceil((new Date(e.start+'T00:00:00')-new Date())/864e5)):null;
     const rows=[['Dates',e=>e.precision==='month'?e.start.slice(0,7)+' (exact dates TBA)':`${e.start}${e.end&&e.end!==e.start?' → '+e.end:''}`],['Length',e=>days(e)?days(e)+' day'+(days(e)>1?'s':''):'—'],['Starts in',e=>until(e)!=null?until(e)+' days':'—'],
       ['City',e=>esc(e.city||'—')],['Country',e=>esc(e.country||'—')],['Venue',e=>esc(e.venue||'—')],['Industries',e=>esc(e.industries||'—')],['Held',e=>esc(e.cycle||'—')],['Organiser',e=>esc(e.organizer||'—')],
-      ['About',e=>esc((e.description||'—').slice(0,180))],['Website',e=>e.website?`<a href="${esc(e.website)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Visit ↗</a>`:'—'],['Listed on',e=>e.sources.map(s=>`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join(', ')]];
-    $('#cmpBody').innerHTML=`<div class="tbl-wrap ${lim('compare')?'':'locked'}"><table class="pro-tbl cmp-tbl"><thead><tr><th></th>${list.map(e=>`<th><a href="tradeshows.html?id=${e.id}">${esc(tsName(e.name))}</a><button class="cmp-x" data-rm="${e.id}" aria-label="Remove">×</button></th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td>${list.map(e=>`<td>${r[1](e)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      ['About',e=>esc((e.description||'—').slice(0,180))],['Website',e=>e.website?`<a href="${esc(e.website)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Visit ↗</a>`:'—'],['Listed on',e=>U().tsShownSources(e).map(s=>`<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join(', ')||'—']];
+    $('#cmpBody').innerHTML=`<div class="tbl-wrap ${lim('compare')?'':'locked'}"><table class="pro-tbl cmp-tbl"><thead><tr><th></th>${list.map(e=>`<th><a href="event.html?id=ts-${e.id}">${esc(tsName(e.name))}</a><button class="cmp-x" data-rm="${e.id}" aria-label="Remove">×</button></th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td>${list.map(e=>`<td>${r[1](e)}</td>`).join('')}</tr>`).join('')}</tbody></table>
       ${lim('compare')?'':`<div class="lock-over"><div><div class="pw-badge">events<b>Pro</b></div><h3>Compare is an eventsPro feature</h3><p>See every detail side by side and decide which shows are worth the trip.</p><button class="btn btn-primary btn-lg" data-upgrade="compare">Unlock with eventsPro ↗</button></div></div>`}</div>`;
     document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{cmp.set(cmp.get().filter(x=>x!==+b.dataset.rm));draw()});
   };

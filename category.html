@@ -3,48 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Events | Allura Events</title>
-<meta name="description" content="Browse events by category — concerts, comedy, festivals, food &amp; drinks, business, workshops and more — in cities around the world.">
-<link rel="canonical" href="https://apple2737717.github.io/allura-events-app/category.html">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Allura Events">
-<meta property="og:title" content="Events | Allura Events">
-<meta property="og:description" content="Browse events by category — concerts, comedy, festivals, food &amp; drinks, business, workshops and more — in cities around the world.">
-<meta property="og:url" content="https://apple2737717.github.io/allura-events-app/category.html">
-<meta property="og:image" content="https://apple2737717.github.io/allura-events-app/assets/media/hero-street.webp">
-<meta property="og:image:width" content="2500">
-<meta property="og:image:height" content="1667">
-<meta property="og:image:alt" content="Allura Events – events, festivals and trade shows near you">
-<meta property="og:locale" content="en_US">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Events | Allura Events">
-<meta name="twitter:description" content="Browse events by category — concerts, comedy, festivals, food &amp; drinks, business, workshops and more — in cities around the world.">
-<meta name="twitter:image" content="https://apple2737717.github.io/allura-events-app/assets/media/hero-street.webp">
-<meta name="twitter:image:alt" content="Allura Events – events, festivals and trade shows near you">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/brand/favicon-32.png">
-<link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
-<link rel="stylesheet" href="assets/style.css">
-<link rel="stylesheet" href="assets/theme.css">
-<link rel="stylesheet" href="assets/pro.css">
-<meta name="theme-color" content="#171717">
-
+<title>Redirecting to Trade Shows | Allura Events</title>
+<!-- Category pages were removed. Old links (category.html?c=chicago&cat=music) open the trade show search for that city. -->
+<meta name="robots" content="noindex, follow">
+<link rel="canonical" href="https://apple2737717.github.io/allura-events-app/tradeshows.html">
+<meta http-equiv="refresh" content="0; url=tradeshows.html">
+<script>
+(function(){
+  var slug = new URLSearchParams(location.search).get('c') || '';
+  var name = slug.replace(/-/g,' ').replace(/\b\w/g, function(m){ return m.toUpperCase(); }).trim();
+  location.replace('tradeshows.html' + (name ? '?city=' + encodeURIComponent(name) : ''));
+})();
+</script>
 </head>
-<body data-page="category">
-<header id="hdr"></header>
-<main id="app">
-<!-- crawler/no-JS fallback; never shown when JavaScript runs -->
-<noscript><div class="wrap" style="padding:120px 20px 60px"><h1>Events</h1>
-<p>Browse events by category — concerts, comedy, festivals, food &amp; drinks, business, workshops and more — in cities around the world.</p>
-<nav aria-label="Site"><a href="index.html">Home</a> · <a href="locations.html">Explore cities</a> · <a href="tradeshows.html">Trade shows &amp; expos</a> · <a href="online.html">Virtual events</a> · <a href="pricing.html">Pricing</a> · <a href="about.html">About</a> · <a href="contact.html">Contact</a></nav></div></noscript>
-</main>
-<footer id="ftr"></footer>
-<script src="assets/data.js"></script>
-<script src="assets/app.js"></script>
-<script src="assets/pro.js"></script>
-<script src="assets/seo.js"></script>
+<body style="background:#171717;color:#fff;font-family:system-ui,sans-serif;padding:40px">
+<p>This page has moved. <a href="tradeshows.html" style="color:#f2884b">Go to trade shows</a>.</p>
 </body>
 </html>

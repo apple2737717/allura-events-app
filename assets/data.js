@@ -199,9 +199,27 @@ AE.MOMENTS = [
   {name:'Dawn Coombs',ev:'Christmas Fair',loc:'Heaton',h:140,pal:5},
 ];
 
+/* homepage reviews — PLACEHOLDER people and quotes; photos are free Unsplash images (images.unsplash.com/photo-<id>).
+   Replace with real attendee reviews and photos before relying on them. */
+AE.REVIEWS = {
+  featured:{img:'1775314054195-85f31de0c944',alt:'Busy exhibition hall with booths and attendees',quote:'We found three new suppliers in one afternoon. Having every show in one calendar made planning our whole season easy.',name:'Dana K.',ev:'Packaging & Processing Expo'},
+  photos:[
+    {img:'1761195689615-9469b65dac01',alt:'Visitors talking with exhibitors at a booth',name:'Afi Mekonnen',ev:'Business & Investment Forum'},
+    {img:'1572299250382-3f08d3645b2b',alt:'Cars on display at an indoor auto show',name:'Raj Seth',ev:'International Auto Show'},
+    {img:'1560439513-74b037a25d84',alt:'Speaker on stage at a conference',name:'Shalu Dev',ev:'Cloud Community Day'},
+    {img:'1761195696518-6384573549ea',alt:'Crowd moving between exhibition booths',name:'Anne Cooke',ev:'Small Business Expo'}
+  ],
+  quotes:[
+    {quote:'Every expo in our industry in one list. I stopped juggling five newsletters.',name:'Marcus O.',ev:'Retail Tech Summit'},
+    {quote:'Added the show to my calendar in one click and got a reminder the week before.',name:'Priya S.',ev:'Medical Devices Expo'},
+    {quote:'Could not be happier! Three amazing musicians putting out such a warm sound.',name:'Angie Wilbur',ev:'Blues Night'},
+    {quote:'So much fun running with everyone, the energy was unreal!',name:'Ganesh K.',ev:'Dragon Run 2.0'}
+  ]
+};
+
 AE.FAQ = (city)=>[
-  ['Which are the most trending events happening in '+city+' today?','Check the "'+city+'\'s Scene" section above — it is refreshed throughout the day with the events people are saving and sharing most.'],
-  ['What are the best things to do in '+city+' this weekend?','Tap the "This Weekend" chip under "Explore events by date" to see concerts, parties, markets and family activities happening Friday to Sunday.'],
+  ['Which are the most trending events happening in '+city+' today?','Check "What\'s on in '+city+'" — use the search bar at the top to filter by category, date and price.'],
+  ['What are the best things to do in '+city+' this weekend?','Choose "This weekend" in the date filter of the search bar at the top to see concerts, parties, markets and family activities happening Friday to Sunday.'],
   ['How can I list my event on Allura Events?','Click "Create Event" in the top bar. Listing is free for standard events and your event goes live instantly.'],
   ['Are there free events in '+city+'?','Yes! Use the price filter on any listing page and choose "Free" to see only free events.'],
   ['How do I get notified about new events?','Sign in and tap "I\'m Interested" on events you like, or subscribe to weekly updates from the footer.'],

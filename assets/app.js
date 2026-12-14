@@ -29,8 +29,9 @@ const isLive = e=>endOfDay(e.end||e.date) >= new Date();
 
 /* ---------- links ---------- */
 const L = {
-  home:'index.html', city:c=>'city.html?c='+c, cat:(c,cat)=>'category.html?c='+c+'&cat='+cat,
-  ev:id=>'event.html?id='+id, search:q=>'search.html?q='+encodeURIComponent(q), locations:'locations.html',
+  /* city and category pages are gone: both open the trade show search for that city */
+  home:'index.html', city:c=>'tradeshows.html?city='+encodeURIComponent(((window.AE&&AE.CITIES)||[]).find(x=>x.slug===c)?.name||String(c).replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())), cat:(c,cat)=>L.city(c),
+  ev:id=>'event.html?id='+id, tsSrc:u=>'tradeshows.html?src='+encodeURIComponent(u), search:q=>'search.html?q='+encodeURIComponent(q), locations:'locations.html',
   create:'create.html', foryou:'recommended.html', pricing:'pricing.html', promote:'promote.html', ticketing:'ticketing.html',
   info:p=>'info.html?p='+p,
 };
@@ -40,7 +41,7 @@ const EXT = '#" data-ext="1'; // external placeholder
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fmtDate = d=>DAYS[d.getDay()]+', '+String(d.getDate()).padStart(2,'0')+' '+MON[d.getMonth()];
 const fmtLong = d=>DAYS[d.getDay()]+', '+d.getDate()+' '+MON[d.getMonth()]+' '+d.getFullYear();
-const priceTxt = e=> e.price ? e.currency+' '+e.price : 'Free';
+const priceTxt = e=> e.live&&!e.priced ? 'See details' :e.price ? e.currency+' '+e.price : 'Free';
 
 /* ---------- generated artwork ---------- */
 /* colour helpers: pick a readable text colour for whatever background the artwork gets */
@@ -55,6 +56,7 @@ function coverInk(a,b,c){
   return lum(bg)>.3 ? {ink:'#141414',shadow:false} : {ink:'#ffffff',shadow:true};
 }
 function cover(e, big){
+  if(e.image) return `<div class="cover ${big?'cover-big':''}" style="padding:0;background:#ddd"><img src="${esc(e.image)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"></div>`;
   const [a,b,c] = e.pal;
   const words = e.title.split(' ');
   const t1 = words.slice(0,Math.ceil(words.length/2)).join(' '), t2 = words.slice(Math.ceil(words.length/2)).join(' ');
@@ -67,43 +69,73 @@ function cover(e, big){
 const faceColors=['#f4a261','#2a9d8f','#e76f51','#8ecae6','#b5838d','#ffb703'];
 const faces = n=>`<span class="faces">${[0,1,2].map(i=>`<i style="background:${faceColors[(n+i)%6]}"></i>`).join('')}</span>`;
 
-function card(e, ref){
+// ref: 'world' shows "City, Country" instead of the venue; 'fy' (For You) shows "Venue · City". why: optional reason line (For You).
+function card(e, ref, why){
   const s = saved().includes(e.id);
+  if(e.live){ // real event (collected by the scanner): open its page in our Trade Shows list, never the site it came from
+    const href=L.tsSrc(e.url);
+    return `<li class="ev-card">
+    <a class="ev-thumb" href="${href}">${cover(e)}${e.status!=='scheduled'?`<span class="ev-badge">${esc(e.status)}</span>`:''}</a>
+    <div class="ev-meta">
+      <div class="ev-date"><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)}${e.time?' • '+e.time:''}${e.end&&+e.end!==+e.date?' – '+fmtDate(e.end):''}</div>
+      <h3><a href="${href}">${esc(e.title)}</a></h3>
+      <div class="ev-loc">${esc(ref==='world'?e.cityName+(e.country?', '+e.country:''):e.venue)}</div>
+      <div class="ev-foot"><span class="price"><a href="${href}" style="color:inherit"><i class="fa fa-ticket"></i> ${priceTxt(e)}</a></span></div>
+    </div></li>`;
+  }
   const badge = e.pick?'<span class="ev-badge pick">Editor\'s pick</span>':e.featured?'<span class="ev-badge">Featured</span>':e.trending?'<span class="ev-badge">Trending</span>':'';
   return `<li class="ev-card">
     <a class="ev-thumb" href="${L.ev(e.id)}">${cover(e)}${badge}${e.off?`<span class="ev-off">${e.off}% Off</span>`:''}</a>
     <button class="star-btn ${s?'on':''}" data-save="${e.id}" aria-label="Save event"><i class="fa fa-star${s?'':'-o'}"></i></button>
-    <div class="ev-meta">
+    <div class="ev-meta">${why||''}
       <div class="ev-date"><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)} • ${e.time}${e.more?` <span class="more">+ ${e.more} more</span>`:''}</div>
       <h3><a href="${L.ev(e.id)}">${esc(e.title)}</a></h3>
-      <div class="ev-loc">${ref==='world'?esc(e.cityName+', '+e.country):esc(e.venue)}</div>
+      <div class="ev-loc">${ref==='world'?esc(e.cityName+', '+e.country):ref==='fy'?esc(e.venue+' · '+e.cityName):esc(e.venue)}</div>
       <div class="ev-foot">${ref==='world'&&e.interested>50?faces(+e.id):''}${e.interested?`<span>${fmtN(e.interested)}+ Interested</span><span class="sep">|</span>`:''}<span class="price"><i class="fa fa-ticket"></i> ${priceTxt(e)}</span></div>
     </div></li>`;
 }
 const grid = (list, ref)=> (list=list.filter(isLive)).length ? `<ul class="ev-grid">${list.map(e=>card(e,ref)).join('')}</ul>` : `<div class="empty"><i class="fa fa-calendar-times-o"></i>No events found. Try a different filter or city.</div>`;
 
 /* ---------- trade show data (written daily by tradeshow-scanner) ---------- */
-const TS_LABEL={eventseye:'EventsEye',allevents:'AllEvents',luma:'Luma'};
+const TS_LABEL={eventseye:'EventsEye',auma:'AUMA',allevents:'AllEvents',luma:'Luma',tsnn:'TSNN',tradegov:'Trade.gov',bvents:'bvents'};
+/* sites the "What's on" events come from: kept in the data (to match cards to shows) but never named or linked on the site */
+const TS_HIDDEN_SRC=new Set(['allevents','luma']);
+const tsShownSources=e=>(e.sources||[]).filter(s=>!TS_HIDDEN_SRC.has(s.source));
 let tsPromise=null, tsCache=null;
+/* compact record (tradeshows.json / bucket files) -> show object */
+const tsDecode=(x,today=new Date().toISOString().slice(0,10))=>x.name?{...x,past:(x.end||x.start||'9')<today&&x.precision!=='month'}:({
+  id:x.i,name:x.n,start:x.s||null,end:x.e||null,precision:x.p==='m'?'month':'day',city:x.ci||null,country:x.co||null,venue:x.v||null,
+  industries:x.in||null,organizer:x.o||null,website:x.w||null,cycle:x.cy||null,status:x.st||'scheduled',past:!!x.x,firstSeen:x.f,lastSeen:x.l,
+  sources:(x.so||[]).map(s=>({source:s[0],label:TS_LABEL[s[0]]||s[0],url:s[1],calendar:s[2]||null,calendarId:s[3]||null})),
+  ...(x.description!=null&&{description:x.description}),...(x.address!=null&&{address:x.address}),
+  ...(x.lat!=null&&{lat:x.lat,lng:x.lng}),...(x.image!=null&&{image:x.image})});
 function loadTradeshows(){
   if(tsPromise) return tsPromise;
   const today=new Date().toISOString().slice(0,10);
   tsPromise=fetch('data/tradeshows.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).then(d=>{
-    const events=d.events.map(x=>x.name?{...x,past:(x.end||x.start||'9')<today&&x.precision!=='month'}:({
-      id:x.i,name:x.n,start:x.s||null,end:x.e||null,precision:x.p==='m'?'month':'day',city:x.ci||null,country:x.co||null,venue:x.v||null,
-      industries:x.in||null,organizer:x.o||null,website:x.w||null,cycle:x.cy||null,status:x.st||'scheduled',past:!!x.x,firstSeen:x.f,lastSeen:x.l,
-      sources:(x.so||[]).map(s=>({source:s[0],label:TS_LABEL[s[0]]||s[0],url:s[1],calendar:s[2]||null,calendarId:s[3]||null}))})).filter(tsLive);
+    const events=d.events.map(x=>tsDecode(x,today)).filter(tsLive);
     tsCache={...d,events,upcoming:events.length}; return tsCache;
   });
   tsPromise.catch(()=>{tsPromise=null});
   return tsPromise;
 }
-const tsDetail=id=>fetch('data/tradeshows/d-'+String(id%100).padStart(2,'0')+'.json').then(r=>r.json()).then(b=>b[id]||{}).catch(()=>({}));
-const tsName=s=>/[a-z]/.test(s)?s:String(s).toLowerCase().replace(/\b([a-z])/g,m=>m.toUpperCase());
+/* one show's bucket file (~250 KB of the 100): long fields, plus the full record once the scanner has written it */
+const tsFiles={};   // each bucket file is fetched once per page
+const tsFile=id=>tsFiles[id%100]||(tsFiles[id%100]=fetch('data/tradeshows/d-'+String(id%100).padStart(2,'0')+'.json').then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).catch(e=>{delete tsFiles[id%100];throw e}));
+const tsBucket=id=>tsFile(id).then(b=>b[id]||null).catch(()=>null);
+/* a show's picture: data/tradeshows/img/i-XXX.json (1000 buckets of ~14 KB, id -> URL), each fetched once per page */
+const tsImgFiles={};
+const tsImg=id=>(tsImgFiles[id%1000]||(tsImgFiles[id%1000]=fetch('data/tradeshows/img/i-'+String(id%1000).padStart(3,'0')+'.json').then(r=>r.ok?r.json():{}).catch(()=>({})))).then(b=>b[id]||null);
+const tsDetail=id=>tsBucket(id).then(x=>{if(!x)return{};const{description,address,lat,lng,image}=x;
+  return Object.fromEntries(Object.entries({description,address,lat,lng,image}).filter(([,v])=>v!=null))});
+/* a single show for its own page, without downloading the whole list: the bucket first, the full list only as a fallback (older bucket files) */
+const tsOne=id=>tsBucket(id).then(x=>x&&(x.i||x.name)?tsDecode(x):loadTradeshows().then(d=>{const e=d.events.find(s=>s.id===id);return e?tsDetail(id).then(det=>({...e,...det})):null}));
+const decodeEnt=s=>{if(!/&[#\w]+;/.test(s))return s;const t=document.createElement('textarea');t.innerHTML=s;return t.value}; // scraped names can carry HTML entities (&rsquo;)
+const tsName=s=>{s=decodeEnt(String(s));return /\p{Ll}/u.test(s)?s:s.toLowerCase().replace(/(^|[\s(\/-])(\p{Ll})/gu,(m,a,b)=>a+b.toUpperCase())};
 const TS_MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function tsRow(e){
   const s=e.start?new Date(e.start+'T00:00:00'):null;
-  return `<a class="ts-row" href="tradeshows.html?id=${e.id}"><div class="ts-date">${s?`<span>${TS_MON[s.getMonth()]}</span><b>${e.precision==='month'?'TBA':s.getDate()}</b>`:'<b>?</b>'}</div>
+  return `<a class="ts-row" href="event.html?id=ts-${e.id}"><div class="ts-date">${s?`<span>${TS_MON[s.getMonth()]}</span><b>${e.precision==='month'?'TBA':s.getDate()}</b>`:'<b>?</b>'}</div>
     <div class="ts-main"><h3>${esc(tsName(e.name))}</h3><div class="ts-meta"><span><i class="fa fa-map-marker"></i> ${esc([e.city,e.country].filter(Boolean).join(', '))}</span>${e.venue?`<span><i class="fa fa-building-o"></i> ${esc(e.venue)}</span>`:''}</div></div></a>`;
 }
 // a trade show is removed once it's over: day-precise -> after its last day; month-only -> after that month
@@ -141,12 +173,13 @@ function cityModal(){
     <div class="city-list" id="cityList"></div></div>`);
   const render=q=>{
     const l=AE.CITIES.filter(c=>c.name.toLowerCase().includes(q.toLowerCase()));
-    $('#cityList',m).innerHTML = l.map(c=>`<a href="${L.city(c.slug)}" data-city="${c.slug}"><i class="fa fa-map-marker"></i>${c.name}<small style="color:#999;margin-left:auto">${c.country}</small></a>`).join('')
-      || (q?`<a href="${L.city(q.toLowerCase().trim().replace(/\s+/g,'-'))}" data-city="${q.toLowerCase().trim().replace(/\s+/g,'-')}"><i class="fa fa-search"></i>Explore events in "${esc(q)}"</a>`:'');
+    /* picking a city sets it and reloads the home page, which shows that city's events */
+    $('#cityList',m).innerHTML = l.map(c=>`<a href="${L.home}" data-city="${c.slug}"><i class="fa fa-map-marker"></i>${c.name}<small style="color:#999;margin-left:auto">${c.country}</small></a>`).join('')
+      || (q?`<a href="${L.home}" data-city="${q.toLowerCase().trim().replace(/\s+/g,'-')}"><i class="fa fa-search"></i>Explore events in "${esc(q)}"</a>`:'');
   };
   render(''); $('#cityQ',m).oninput=e=>render(e.target.value);
   $('#cityList',m).onclick=e=>{const a=e.target.closest('[data-city]'); if(a) store.set('city',a.dataset.city)};
-  $('#detect',m).onclick=()=>{toast('Location detected: New York','fa-map-marker'); store.set('city','new-york'); setTimeout(()=>location.href=L.city('new-york'),500)};
+  $('#detect',m).onclick=()=>{toast('Location detected: New York','fa-map-marker'); store.set('city','new-york'); setTimeout(()=>location.href=L.home,500)};
 }
 
 function authModal(next){
@@ -162,7 +195,7 @@ function authModal(next){
       <div class="fine">By continuing you agree to our <a href="terms.html">Terms of Service</a> and <a href="privacy.html">Privacy Policy</a>.</div>
     </div></div>`,'auth-modal');
   m.querySelector('.modal').style.maxWidth='760px';
-  const done=(name,email)=>{store.set('user',{name,email});closeModal();toast('Welcome, '+esc(name.split(' ')[0])+'!');renderHeader();next&&next();};
+  const done=(name,email)=>{store.set('user',{name,email});closeModal();toast('Welcome, '+esc(name.split(' ')[0])+'!');renderHeader();document.dispatchEvent(new Event('ae:auth'));next&&next();};
   $$('[data-sso]',m).forEach(b=>b.onclick=()=>toast(b.dataset.sso+' sign-in is an external placeholder','fa-external-link'));
   $('#authForm',m).onsubmit=e=>{e.preventDefault();done($('#authName',m).value.trim(),$('#authEmail',m).value.trim())};
 }
@@ -187,22 +220,37 @@ function renderHeader(){
   const c = currentCity(), u = user();
   const dark = document.body.dataset.page==='home' || document.body.dataset.page==='locations';
   h.className = 'hdr'+(dark?' dark':'');
-  const pg = document.body.dataset.page, view = qs.get('view');
-  const nav = [['Explore', L.city(c.slug), ['city','category','event','search'].includes(pg)], ['Trade Shows','tradeshows.html', pg==='tradeshows' && view!=='calendar'], ['Calendar','tradeshows.html?view=calendar', pg==='tradeshows' && view==='calendar'], ['For You', L.foryou, pg==='recommended'], ['Organisers', L.pricing, ['pricing','promote','ticketing'].includes(pg)]];
+  const pg = document.body.dataset.page;
+  const nav = [['Trade Shows','tradeshows.html', pg==='tradeshows'], ['My Calendar','calendar.html', pg==='calendar'], ['For You', L.foryou, pg==='recommended'], ['Organisers', L.pricing, ['pricing','promote','ticketing'].includes(pg)]];
+  const icons = ['fa-building-o','fa-calendar','fa-heart-o','fa-bullhorn'];
+  /* desktop: logo | nav | city, search, account, eventsPro, Create event
+     tablet/phone (<=980px): logo | eventsPro, account, menu button — nav, search, city and Create event move into the drawer */
   h.innerHTML = `<div class="wrap">
-    <div class="hdr-left"><a class="logo" href="${L.home}" aria-label="Allura Events home"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a>
-      <button class="hdr-burger" id="burger" aria-label="Menu"><i class="fa fa-bars"></i></button></div>
-    <nav class="hdr-nav" id="hdrNav">${nav.map(n=>`<a href="${n[1]}" class="${n[2]?'active':''}">${n[0]}</a>`).join('')}</nav>
+    <div class="hdr-left"><a class="logo" href="${L.home}" aria-label="Allura Events home"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a></div>
+    <nav class="hdr-nav" id="hdrNav" aria-label="Main">${nav.map(n=>`<a href="${n[1]}" class="${n[2]?'active':''}" ${n[2]?'aria-current="page"':''}>${n[0]}</a>`).join('')}</nav>
     <div class="hdr-right">
       <button class="city-btn" id="cityBtn"><i class="fa fa-map-marker"></i> <span class="cn">${esc(c.name)}</span> <i class="fa fa-angle-down"></i></button>
-      <form class="hdr-search" id="hdrSearch"><i class="fa fa-search"></i><input name="q" placeholder="Search events" autocomplete="off"></form>
-      <div class="user-wrap">${u?`<button class="avatar-btn" id="userBtn"><span class="avatar">${esc(u.name[0]||'U').toUpperCase()}</span></button>`
-        :`<button class="signin-btn" id="signinBtn">Sign in</button>`}</div>
-      <span id="hdrBell"></span>
+      <form class="hdr-search" id="hdrSearch" role="search"><i class="fa fa-search"></i><input name="q" placeholder="Search events" autocomplete="off" aria-label="Search events"></form>
       <a class="pro-pill ${window.AEPRO&&AEPRO.isPro()?'is-pro':''}" href="pro.html" title="eventsPro">events<b>Pro</b></a>
+      <span id="hdrBell"></span>
+      <div class="user-wrap">${u?`<button class="avatar-btn" id="userBtn" aria-label="Account menu"><span class="avatar">${esc(u.name[0]||'U').toUpperCase()}</span></button>`
+        :`<button class="signin-btn" id="signinBtn">Sign in</button>`}</div>
       <a class="hdr-cta" href="${L.create}"><span>Create event</span> ↗</a>
-    </div></div>`;
-  $('#burger').onclick=()=>$('#hdrNav').classList.toggle('open');
+      <button class="hdr-burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="hdrDrawer"><i class="fa fa-bars"></i></button>
+    </div></div>
+    <div class="hdr-drawer" id="hdrDrawer" hidden>
+      <form class="hd-search" id="hdSearch" role="search"><i class="fa fa-search"></i><input name="q" placeholder="Search events, trade shows, cities…" autocomplete="off" aria-label="Search events"></form>
+      <nav class="hd-nav" aria-label="Main">${nav.map((n,i)=>`<a href="${n[1]}" class="${n[2]?'active':''}" ${n[2]?'aria-current="page"':''}><i class="fa ${icons[i]}"></i>${n[0]}<i class="fa fa-angle-right hd-go"></i></a>`).join('')}</nav>
+      <div class="hd-row"><button class="hd-city" id="hdCity"><i class="fa fa-map-marker"></i> ${esc(c.name)} <span>Change</span></button></div>
+      <a class="btn btn-primary btn-lg hd-create" href="${L.create}">Create event ↗</a>
+    </div>`;
+  const drawer=$('#hdrDrawer'), burger=$('#burger');
+  const setDrawer=open=>{ drawer.hidden=!open; h.classList.toggle('menu-open',open); burger.setAttribute('aria-expanded',open); burger.setAttribute('aria-label',open?'Close menu':'Open menu'); burger.innerHTML=`<i class="fa ${open?'fa-times':'fa-bars'}"></i>`; document.documentElement.classList.toggle('no-scroll',open); };
+  burger.onclick=()=>setDrawer(drawer.hidden);
+  $$('a',drawer).forEach(a=>a.addEventListener('click',()=>setDrawer(false)));
+  $('#hdCity').onclick=()=>{setDrawer(false);cityModal()};
+  if(!window.__aeEsc){ window.__aeEsc=1; addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('#hdrDrawer')?.hidden){ $('#burger').click(); } }); addEventListener('resize',()=>{ if(innerWidth>980&&!$('#hdrDrawer')?.hidden) $('#burger').click(); }); }
+  attachSuggest($('#hdSearch'));
   window.AEPRO&&AEPRO.renderBell($('#hdrBell'));
   $('#cityBtn').onclick=cityModal;
   $('#signinBtn') && ($('#signinBtn').onclick=()=>authModal());
@@ -214,26 +262,22 @@ function renderHeader(){
 function toggleUserMenu(){
   const w=$('.user-wrap'); const ex=$('.user-menu',w); if(ex){ex.remove();return}
   const u=user(); const m=document.createElement('div'); m.className='user-menu';
-  m.innerHTML=`<div class="um-head"><b>${esc(u.name)}</b><span>${store.get('tickets',[]).length} events attended</span></div>
+  /* only links that aren't already in the header (nav, Create event, eventsPro pill) or the footer */
+  m.innerHTML=`<div class="um-head"><b>${esc(u.name)}</b>${u.email?`<span>${esc(u.email)}</span>`:''}</div>
     <a href="account.html?tab=tickets"><i class="fa fa-ticket"></i>My tickets</a>
-    <a href="account.html?tab=inbox"><i class="fa fa-inbox"></i>Inbox</a>
-    <a href="account.html?tab=interested"><i class="fa fa-star-o"></i>Interested events & Plans</a>
-    <a href="${L.create}"><i class="fa fa-plus-square-o"></i>Create an event</a>
-    <a href="account.html?tab=manage"><i class="fa fa-th-list"></i>Manage events</a>
-    <a href="pro.html"><i class="fa fa-diamond"></i>eventsPro<span class="new">${window.AEPRO&&AEPRO.isPro()?AEPRO.planName():'Upgrade'}</span></a>
-    <a href="alerts.html"><i class="fa fa-bell-o"></i>My alerts</a>
-    <a href="compare.html"><i class="fa fa-columns"></i>Compare shows</a>
-    <a href="app.html"><i class="fa fa-mobile"></i>Get the Allura Events App<span class="new">New</span></a>
-    <a href="contact.html"><i class="fa fa-question-circle-o"></i>Need help?</a>
-    <a href="account.html?tab=settings"><i class="fa fa-cog"></i>Account settings</a>
-    <a href="#" id="logout"><i class="fa fa-sign-out"></i>Log out</a>`;
+    <a href="account.html?tab=interested"><i class="fa fa-star-o"></i>Saved events</a>
+    <a href="account.html?tab=manage"><i class="fa fa-th-list"></i>My events</a>
+    <a href="alerts.html"><i class="fa fa-bell-o"></i>Alerts</a>
+    <a href="account.html?tab=settings"><i class="fa fa-cog"></i>Settings</a>
+    <a href="#" id="logout" class="um-out"><i class="fa fa-sign-out"></i>Log out</a>`;
   w.appendChild(m);
-  $('#logout').onclick=e=>{e.preventDefault();store.set('user',null);toast('Logged out');renderHeader()};
+  $('#logout').onclick=e=>{e.preventDefault();store.set('user',null);toast('Logged out');renderHeader();document.dispatchEvent(new Event('ae:auth'))};
 }
 document.addEventListener('click',e=>{ if(!e.target.closest('.user-wrap')) $('.user-menu')?.remove(); });
 
 /* search suggest */
-function attachSuggest(form){
+/* onSearch(term): optional in-page search (home page filters "What's on" instead of opening search.html) */
+function attachSuggest(form, onSearch){
   if(!form) return; const inp=$('input',form); form.style.position='relative';
   let box;
   const close=()=>{box?.remove();box=null};
@@ -246,14 +290,17 @@ function attachSuggest(form){
     const cities=AE.CITIES.filter(c=>c.name.toLowerCase().includes(q)).slice(0,3);
     box=document.createElement('div'); box.className='suggest';
     box.innerHTML=(evs.length?'<div class="s-label">Events</div>'+evs.map(e=>`<a href="${L.ev(e.id)}"><span class="s-thumb" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></span><span>${esc(e.title)}<small>${fmtDate(e.date)} · ${esc(e.cityName)}</small></span></a>`).join(''):'')
-      +(tss.length?'<div class="s-label">Trade shows</div>'+tss.map(e=>`<a href="tradeshows.html?id=${e.id}"><i class="fa fa-building-o" style="width:20px;text-align:center;color:var(--accent)"></i><span>${esc(tsName(e.name))}<small>${e.start?e.start.slice(0,7):'TBA'} · ${esc([e.city,e.country].filter(Boolean).join(', '))}</small></span></a>`).join(''):'')
-      +(cats.length?'<div class="s-label">Categories</div>'+cats.map(c=>`<a href="${L.cat(currentCity().slug,c.slug)}"><span style="font-size:20px">${c.emo}</span>${c.name}</a>`).join(''):'')
+      +(tss.length?'<div class="s-label">Trade shows</div>'+tss.map(e=>`<a href="event.html?id=ts-${e.id}"><i class="fa fa-building-o" style="width:20px;text-align:center;color:var(--accent)"></i><span>${esc(tsName(e.name))}<small>${e.start?e.start.slice(0,7):'TBA'} · ${esc([e.city,e.country].filter(Boolean).join(', '))}</small></span></a>`).join(''):'')
+      +(cats.length&&onSearch?.pick?'<div class="s-label">Categories</div>'+cats.map(c=>`<a href="#whatsOn" data-pickcat="${c.slug}"><span style="font-size:20px">${c.emo}</span>${c.name}</a>`).join(''):'')
       +(cities.length?'<div class="s-label">Cities</div>'+cities.map(c=>`<a href="${L.city(c.slug)}"><i class="fa fa-map-marker" style="color:var(--brand-dark);width:20px;text-align:center"></i>${c.name}</a>`).join(''):'')
-      +`<a href="${L.search(inp.value)}"><i class="fa fa-search" style="width:20px;text-align:center;color:#888"></i>Search for "<b>${esc(inp.value)}</b>"</a>`;
+      +`<a href="${onSearch?'#whatsOn':L.search(inp.value)}" data-insearch><i class="fa fa-search" style="width:20px;text-align:center;color:#888"></i>${onSearch?'See events for':'Search for'} "<b>${esc(inp.value)}</b>"</a>`;
+    if(onSearch) $('[data-insearch]',box).onmousedown=e=>{e.preventDefault();close();onSearch(inp.value.trim())};
+    $$('[data-pickcat]',box).forEach(a=>a.onmousedown=e=>{e.preventDefault();close();inp.value='';onSearch.pick(a.dataset.pickcat)});
     form.appendChild(box);
   });
   inp.addEventListener('blur',()=>setTimeout(close,180));
-  form.addEventListener('submit',e=>{e.preventDefault(); if(inp.value.trim()) location.href=L.search(inp.value.trim())});
+  form.addEventListener('submit',e=>{e.preventDefault(); close();
+    if(onSearch) onSearch(inp.value.trim()); else if(inp.value.trim()) location.href=L.search(inp.value.trim())});
 }
 
 /* ---------- footer ---------- */
@@ -261,21 +308,20 @@ function renderFooter(){
   const f=$('#ftr'); if(!f) return;
   const li=(t,h)=>`<li><a href="${h}">${t}</a></li>`;
   f.className='ftr';
-  f.innerHTML=`<div class="wrap"><div class="ftr-head"><a href="${L.home}"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a><a class="hdr-cta" href="${L.create}">Create event ↗</a></div><div class="top">
-    <div><p class="tag">The go-to place to discover concerts, trade shows and everything happening — for more than 20M people worldwide.</p>
-      <div class="awards">${[['Momentum','Leader'],['High','Performer'],['Best','Relationship'],['Grid','Leader']].map(a=>`<div class="award"><small>WINTER 2026</small>${a[0]}<br>${a[1]}</div>`).join('')}</div></div>
-    <div><h3>Discover Events</h3><ul>${li('Events for You',L.foryou)+li('Trade Shows & Expos','tradeshows.html')+li('Trade Show Calendar','tradeshows.html?view=calendar')+li('Virtual Events','online.html')+li('Get Event Updates','subscribe.html')+li('Event Discovery App','app.html')}</ul></div>
-    <div><h3>For Organizers</h3><ul>${li('List Your Event',L.info('event-listing'))+li('Promote Your Event',L.promote)+li('Pricing Plans',L.pricing)+li('Event Ticketing Software',L.ticketing)+li('Event Manager App',L.info('event-manager-app'))+li('Host Recorded Events',L.info('events-on-demand'))}</ul></div>
-    <div><h3>Host Better Events</h3><ul>${li('QR Code Generator','qr-code-generator.html')+li('Trackable Link Generator','utm-builder.html')+li('Blog',L.info('blog'))+li('Learn Event Marketing',L.info('event-promotion'))}</ul></div>
-    <div><h3>Explore</h3><ul>${li('Event Listing Plugin',L.info('events-listing-plugin'))+li('Media Kit',L.info('media-kit'))+li('Affiliate Program',L.info('affiliate-program'))+li('Events API',L.info('events-api'))+li('Support Center',EXT)+li('Write for Us',L.info('write-for-us'))}</ul>
-      <a class="join-us" href="careers.html">JOIN US</a></div>
-  </div>
-  <div class="countries"><b>Country</b><ul>${AE.FOOTER_COUNTRIES.map(c=>li(c,'locations.html#'+encodeURIComponent(c))).join('')}</ul></div>
-  <div class="trend"><h3>Trending in Worldwide</h3><ul>${AE.EVENTS.filter(e=>e.interested>400).slice(0,8).map(e=>li(esc(e.title),L.ev(e.id))).join('')}</ul></div>
-  <div class="ftr-word" aria-hidden="true">allura <span>events</span></div>
-  <div class="links"><ul>${li('About','about.html')+li('Careers','careers.html')+li('Support',EXT)+li('Media Coverage',L.info('media-coverage'))+li('Terms of Service','terms.html')+li('Privacy','privacy.html')+li('Contact Us','contact.html')}</ul></div></div>
-  <div class="bottom"><div class="wrap"><span>© Copyright ${new Date().getFullYear()}. All Rights Reserved</span>
-    <div class="socials"><a href="${L.home}" aria-label="Home"><i class="fa fa-home"></i></a><a href="${EXT}" aria-label="Facebook"><i class="fa fa-facebook"></i></a><a href="${EXT}" aria-label="X"><i class="fa fa-twitter"></i></a><a href="${EXT}" aria-label="Instagram"><i class="fa fa-instagram"></i></a><a href="${EXT}" aria-label="YouTube"><i class="fa fa-youtube-play"></i></a><a href="${EXT}" aria-label="Pinterest"><i class="fa fa-pinterest"></i></a><a href="#" id="toTop" aria-label="Back to top"><i class="fa fa-angle-up"></i></a></div></div></div>`;
+  /* footer as the page's last section: brand + three link columns on the page background, then one slim bar.
+     No second logo row, no repeat of the header's Create button, no giant wordmark. Every link from the old
+     footer is still here: tools sit with the organiser links, company pages get their own column. */
+  f.innerHTML=`<div class="wrap ftr-in">
+    <div class="ftr-brand"><a href="${L.home}"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a>
+      <p class="tag">Concerts, festivals and trade shows, from your neighbourhood to the world’s biggest convention halls.</p></div>
+    <nav class="ftr-cols" aria-label="Footer">
+      <div><h3>Discover</h3><ul>${li('Events for You',L.foryou)+li('Trade Shows & Expos','tradeshows.html')+li('Virtual Events','online.html')+li('My Calendar','calendar.html')+li('Get Event Updates','subscribe.html')}</ul></div>
+      <div><h3>For organisers</h3><ul>${li('List Your Event',L.create)+li('Promote Your Event',L.promote)+li('Ticketing',L.ticketing)+li('Pricing',L.pricing)+li('QR Code Generator','qr-code-generator.html')+li('Trackable Link Generator','utm-builder.html')}</ul></div>
+      <div><h3>Company</h3><ul>${li('About','about.html')+li('Careers','careers.html')+li('Contact','contact.html')+li('Blog',L.info('blog'))}</ul></div>
+    </nav></div>
+  <div class="bottom"><div class="wrap"><span>© ${new Date().getFullYear()} Allura Events</span>
+    <ul class="ftr-legal">${li('Terms','terms.html')+li('Privacy','privacy.html')+li('Cookies','cookies.html')}</ul>
+    <a href="#" id="toTop" class="ftr-top" aria-label="Back to top"><i class="fa fa-angle-up"></i></a></div></div>`;
   $('#toTop').onclick=e=>{e.preventDefault();scrollTo({top:0,behavior:'smooth'})};
 }
 
@@ -307,151 +353,201 @@ function qrSVG(seed=7,size=21){
   }
   return `<svg viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" style="width:100%;height:100%"><g fill="#111">${cells}</g></svg>`;
 }
-const hostBand = ()=>`<section class="host-band"><span class="bubble" style="width:16px;height:16px;left:45%;top:22px"></span><span class="bubble" style="width:30px;height:30px;left:52%;bottom:60px"></span>
-  <div class="wrap"><div><div class="sec-label">For organisers</div><h2>Do you host events?</h2><p>Let’s make the world #Happening together.</p>
-  <div class="row"><a class="btn btn-white btn-lg" href="${L.create}">Create an event ↗</a><a href="${L.create}">Create</a><span class="dot">•</span><a href="${L.promote}">Promote</a><span class="dot">•</span><a href="${L.ticketing}">Sell</a></div></div>
-  <div class="host-art"><div class="ig"><i class="fa fa-instagram"></i><div><b>@standup_sam</b><br><span style="color:#888">Comedian, San Francisco</span></div></div><div class="person">🎙️</div></div></div></section>`;
+/* organiser call to action: one panel, one promise, one button; the three steps on the right are the real
+   create / promote / ticketing pages (claims match the pricing page: free to list, organisers keep 100%) */
+const hostBand = ()=>`<section class="sec host-cta"><div class="wrap"><div class="hc-panel">
+  <div class="hc-copy"><div class="sec-label">For organisers</div><h2>Hosting an event? Let’s fill the room.</h2>
+    <p>List it free in minutes and put it in front of people already looking in your city.</p>
+    <div class="hc-act"><a class="btn btn-white btn-lg" href="${L.create}">List your event ↗</a><a class="hc-link" href="${L.pricing}">See pricing <i class="fa fa-arrow-right" aria-hidden="true"></i></a></div></div>
+  <ol class="hc-steps">${[['Create','Publish your event page in minutes.',L.create],['Promote','Reach the audience most likely to attend.',L.promote],['Sell','Ticketing built in, free for organisers.',L.ticketing]].map(([t,d,h],i)=>`<li><a href="${h}"><span class="hc-n">0${i+1}</span><span class="hc-t"><b>${t}</b><small>${d}</small></span><i class="fa fa-arrow-right" aria-hidden="true"></i></a></li>`).join('')}</ol>
+  </div></div></section>`;
 const appSection = ()=>`<section class="app-sec"><div class="wrap"><div>
   <h3 class="a">Discover Events</h3><h3 class="b">anywhere, anytime</h3>
   <p>Download the Allura Events app to never miss out the best events near you!</p>
   <div class="qr-row"><div class="qr" title="Scan to download">${qrSVG(11)}</div>${storeBadges()}</div></div>
   <div class="phones"><div class="phone"><div class="scr"><b style="font-size:11px">What's hot in ${esc(currentCity().name)}</b><div class="bar" style="margin-top:8px"></div>${AE.EVENTS.slice(0,4).map(e=>`<div class="tile" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div>`).join('')}</div></div>
   <div class="phone"><div class="scr"><div class="bar"></div>${AE.EVENTS.slice(5,9).map(e=>`<div class="tile" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div>`).join('')}</div></div></div></div></section>`;
+/* reviews: static grid (no scrolling). Photos are free Unsplash trade show images used as PLACEHOLDERS — see AE.REVIEWS in data.js */
 function moments(){
-  const cols=[]; let col=[];
-  const items=[...AE.MOMENTS,...AE.MOMENTS];
-  items.forEach((m,i)=>{
-    col.push(m.quote?`<div class="m-quote"><div class="stars">★★★★★</div><p>"${esc(m.quote.slice(0,62))}..."</p><div class="who"><i>${m.name[0]}</i>${esc(m.name)}</div></div>`
-      :`<div class="m-card" style="--h:${m.h}px"><div class="ph" style="background:linear-gradient(160deg,${AE.PALETTES[m.pal][1]},${AE.PALETTES[m.pal][0]})"></div><div class="who"><i style="background:${faceColors[i%6]}">${m.name[0]}</i><span>${esc(m.name)}<small>Today · ${esc(m.ev)}</small></span></div></div>`);
-    if(col.length===2){cols.push(col);col=[]}
-  });
-  return `<section class="moments"><h2 class="moments-h">Loved by millions. Lived on Allura Events</h2><p class="lead">Join the people turning moments into memories.</p><span class="chip">✨ 10 new moments added</span>
-    <div class="m-track">${cols.map(c=>`<div class="m-col">${c.join('')}</div>`).join('')}</div></section>`;
+  const R=AE.REVIEWS, src=(id,w)=>`https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=70`;
+  const who=(r,i)=>`<div class="rv-who"><i style="background:${faceColors[i%6]}">${esc(r.name[0])}</i><span><b>${esc(r.name)}</b><small>${esc(r.ev)}</small></span></div>`;
+  const stars='<div class="rv-stars" role="img" aria-label="Rated 5 out of 5">★★★★★</div>';
+  const photo=(r,i)=>`<figure class="rv-card rv-photo"><img src="${src(r.img,600)}" alt="${esc(r.alt)}" loading="lazy" decoding="async"><figcaption>${who(r,i)}</figcaption></figure>`;
+  const quote=(r,i)=>`<blockquote class="rv-card rv-quote">${stars}<p>“${esc(r.quote)}”</p>${who(r,i+3)}</blockquote>`;
+  const f=R.featured, P=R.photos, Q=R.quotes;
+  const cells=[photo(P[0],0),quote(Q[0],0),quote(Q[1],1),photo(P[1],1),photo(P[2],2),quote(Q[2],2),photo(P[3],3),quote(Q[3],3)];
+  return `<section class="moments rv" aria-labelledby="rvTitle"><div class="wrap">
+    <div class="rv-head"><h2 class="moments-h" id="rvTitle">Loved by millions. Lived on Allura Events</h2><p class="lead">Exhibitors, visitors and organisers on finding their next show.</p>
+      <div class="rv-score"><span class="rv-stars">★★★★★</span><b>4.9</b><small>average from attendee reviews</small></div></div>
+    <div class="rv-grid">
+      <figure class="rv-card rv-feature"><img src="${src(f.img,1200)}" alt="${esc(f.alt)}" loading="lazy" decoding="async">
+        <figcaption>${stars}<p>“${esc(f.quote)}”</p>${who(f,4)}</figcaption></figure>
+      ${cells.join('')}
+    </div></div></section>`;
 }
-const catTiles = (city)=>`<div class="cat-tiles">${AE.CATEGORIES.map(c=>`<a class="cat-tile" href="${L.cat(city,c.slug)}" style="background:${c.bg}"><span>${c.name}</span><span class="emo">${c.emo}</span></a>`).join('')}<a class="cat-tile all" href="category.html?c=${city}&cat=all"><span style="max-width:none">View All<br><b>Categories</b></span></a></div>`;
 
 /* =================== PAGES =================== */
 const P = {};
 
+/* home = hero + the current city's events (city.html is gone; it redirects to the trade show search). Lean on purpose:
+   find an event ("What's on" search with category/date/price filters, trade shows, other cities),
+   see what others say (reviews) or list one (host band). */
+/* real allevents.in events (assets/live-events.js) win; demo events are the fallback when a city has no data file */
+const cityList = c=>{const live=(AE.LIVE||{})[c.slug]; if(live&&live.length) return live; const evs=AE.EVENTS.filter(e=>e.city===c.slug);return evs.length?evs:AE.EVENTS.slice(0,12)};
 P.home = ()=>{
   const c=currentCity();
-  const near = AE.CITIES.filter(x=>x.country===c.country && x.slug!=='online').slice(0,4);
-  const us = AE.EVENTS.filter(e=>e.country==='United States').sort((a,b)=>(b.pick-a.pick)).slice(0,12);
-  const world = AE.EVENTS.filter(e=>e.country!=='United States'||e.more).slice(0,12);
-  const strip=[['Concerts & Music',L.cat(c.slug,'concerts')],['Trade Shows & Expos','tradeshows.html'],['Parties & Nightlife',L.cat(c.slug,'parties')],['Food & Drinks',L.cat(c.slug,'food-drinks')],['Comedy & Arts',L.cat(c.slug,'comedy')]];
+  const others = AE.CITIES.filter(x=>x.slug!=='online' && x.slug!==c.slug);
+  const near = [...others.filter(x=>x.country===c.country),...others.filter(x=>x.country!==c.country)].slice(0,4);
+  const near6 = [...others.filter(x=>x.country===c.country),...others.filter(x=>x.country!==c.country)].slice(0,6);
   const lbl=t=>`<div class="sec-label">${t}</div>`;
-  return `<section class="hero"><div class="hero-slides">${['hero-street','slide-skyline','slide-capital'].map((s,i)=>`<div class="hero-slide ${i?'':'is-active'}" style="background-image:url(assets/media/${s}.webp)"></div>`).join('')}</div><div class="hero-scrim"></div>
+  const SLIDES=['hero-street','slide-skyline','slide-capital'];
+  return `<section class="hero hero-v2"><div class="hero-slides">${SLIDES.map((s,i)=>`<div class="hero-slide ${i?'':'is-active'}" style="background-image:url(assets/media/${s}.webp)"></div>`).join('')}</div><div class="hero-scrim"></div>
     <div class="hero-inner"><div class="hero-copy">
-      <div class="hero-eyebrow">Allura Events</div>
-      <h1>Live. Don't just exist. Find what's <em>happening</em>.</h1>
-      <p class="hero-sub">Concerts, parties, trade shows and expos, from your neighbourhood to the world's biggest convention halls, all in one place.</p>
-      <form class="hero-search" id="heroSearch"><i class="fa fa-search"></i><input name="q" placeholder="Search events, categories, locations…" autocomplete="off"><span class="sep"></span><button type="button" class="loc" id="heroCity"><i class="fa fa-map-marker"></i> ${esc(c.name)} <i class="fa fa-angle-down"></i></button><button class="go">Search ↗</button></form>
-      <div class="hero-ctas"><a class="btn-ghost" href="tradeshows.html">Browse trade shows</a><a class="btn-ghost" href="tradeshows.html?view=calendar">Open the calendar</a><span class="app-row">${storeBadges()}</span></div></div>
-      <ul class="hero-strip">${strip.map((s,i)=>`<li class="${i?'':'is-active'}"><a href="${s[1]}"><span class="n">0${i+1}</span><strong>${s[0]}</strong></a></li>`).join('')}</ul></div></section>
+      <h1>Find your next <br><em>great event</em>, anywhere.</h1>
+      <form class="hs" id="heroSearch" role="search" aria-label="Search events and trade shows">
+        <div class="hs-main"><i class="fa fa-search" aria-hidden="true"></i><input name="q" id="hsQ" placeholder="Search concerts, trade shows, venues…" autocomplete="off" aria-label="What are you looking for?">
+          <div class="hs-loc"><button type="button" class="hs-locbtn" id="hsLoc" aria-haspopup="dialog" aria-expanded="false" aria-label="Location"><i class="fa fa-map-marker"></i><span id="hsLocName">${esc(c.name)}</span><i class="fa fa-angle-down"></i></button><div class="hs-pop" id="hsPop" hidden></div></div>
+          <button class="hs-go" type="submit"><span>Search</span> <i class="fa fa-arrow-right"></i></button></div>      </form>
+      </div>
+      <div class="hero-foot">
+        <ul class="hero-stats" id="heroStats" aria-label="Allura Events in numbers">${[['tsN','Upcoming trade shows'],['ctyN','Countries'],['cityN','Cities'],['indN','Industries']].map(([id,l])=>`<li><b id="${id}">—</b><span>${l}</span></li>`).join('')}</ul>
+        <div class="hero-dots" role="group" aria-label="Background photo">${SLIDES.map((s,i)=>`<button type="button" class="${i?'':'is-active'}" aria-label="Show photo ${i+1} of ${SLIDES.length}"></button>`).join('')}</div>
+      </div></div></section>
     <section class="sec spotlight-sec" id="spotlight"></section>
-    <section class="sec tone-light"><div class="wrap">${lbl('Near you')}<h2 class="sec-title">Explore cities near you</h2>
-      <div class="city-cards">${(near.length?near:AE.CITIES.slice(0,4)).map(x=>`<a class="city-card" href="${L.city(x.slug)}"><span class="ic"><i class="fa fa-map-marker"></i></span><span><b>${x.name}</b><span>${fmtN(x.count)}+ Events</span></span></a>`).join('')}
-      <a class="city-card" href="${L.locations}"><span class="ic"><i class="fa fa-search"></i></span><span><b>Search City</b><span>30,000+ cities</span></span></a></div></div></section>
-    <section class="sec tone-light" style="padding-top:0"><div class="wrap">${lbl('Categories')}<h2 class="sec-title">${esc(c.name)}'s most-loved</h2>${catTiles(c.slug)}</div></section>
-    <section class="sec"><div class="wrap">${lbl('Trending')}<h2 class="sec-title">Trending events in the United States <a class="more" href="${L.city('new-york')}">View all ↗</a></h2>${grid(us)}</div></section>
-    <section class="sec" style="padding-top:0"><div class="wrap">${lbl('Trade shows')}<h2 class="sec-title">Upcoming trade shows &amp; expos <a class="more" href="tradeshows.html">See all ↗</a></h2><div id="homeTs" class="ts-home"></div></div></section>
-    <section class="sec tone-light"><div class="wrap">${lbl('Worldwide')}<h2 class="sec-title"><a href="${L.locations}">Explore events across the globe</a></h2>
-      <div class="globe-grid">${['london','new-york','toronto','chicago'].map(s=>{const x=cityOf(s);return `<a class="globe-card" href="${L.city(s)}"><span class="sky" style="background:${x.sky}"></span><span style="position:absolute;right:16px;top:12px;font-size:70px">${x.emo}</span><span>${x.name}</span></a>`}).join('')}</div>
-      <ul class="flags">${AE.FLAGS.map(f=>`<li><a href="locations.html#${encodeURIComponent(f[1])}" title="${f[1]}">${f[0]}</a></li>`).join('')}<li><a class="more" href="${L.locations}">more cities</a></li></ul></div></section>
+    <section class="sec wo bg-2"><div class="wrap">${lbl(esc(c.name))}<h2 class="sec-title" id="whatsOn">What's on in ${esc(c.name)}</h2>
+      <div class="wo-cats" id="woCats" role="group" aria-label="Category">${AE.SCENE.map(x=>`<button type="button" class="wo-cat${x.slug==='all'?' on':''}" data-cat="${x.slug}" aria-pressed="${x.slug==='all'}"><span aria-hidden="true">${x.emo}</span>${esc(x.name)}</button>`).join('')}</div>
+      <div class="wo-meta"><p class="wo-count" id="woCount" aria-live="polite"></p><div class="wo-chips" id="woChips"></div></div>
+      <div id="sceneGrid"></div>
+      <div class="btn-center"><a class="btn btn-outline" id="woMore" href="${L.city(c.slug)}" style="border-radius:3px;min-width:180px">See trade shows in ${esc(c.name)} ↗</a></div></div></section>
+    <section class="sec bg-1"><div class="wrap">${lbl('Trade shows')}<h2 class="sec-title">Upcoming trade shows &amp; expos <a class="more" href="tradeshows.html">See all ↗</a></h2><div id="homeTs" class="ts-home"></div></div></section>
+    <section class="sec cities-sec"><div class="wrap">${lbl('Explore')}<h2 class="sec-title">Explore cities &amp; countries</h2>
+      <div class="cx-grid">
+        <div class="cx-panel"><div class="cx-ph"><span class="cx-ic"><i class="fa fa-map-marker" aria-hidden="true"></i></span><h3>Cities</h3><a href="${L.locations}">Search all cities <i class="fa fa-arrow-right" aria-hidden="true"></i></a></div>
+          <ol class="cx-list" id="homeCityList">${near6.map((x,i)=>`<li><a href="${L.city(x.slug)}"><span class="cx-n">${String(i+1).padStart(2,'0')}</span><span class="cx-name">${esc(x.name)}<small>${esc(x.country)}</small></span><span class="cx-c">${fmtN(x.count)}+ events</span><i class="fa fa-angle-right" aria-hidden="true"></i></a></li>`).join('')}</ol></div>
+        <div class="cx-panel" id="homeCountries" hidden><div class="cx-ph"><span class="cx-ic"><i class="fa fa-globe" aria-hidden="true"></i></span><h3>Countries</h3><a href="tradeshows.html" id="homeCountryAll">All countries <i class="fa fa-arrow-right" aria-hidden="true"></i></a></div>
+          <ol class="cx-list" id="homeCountryList"></ol></div>
+      </div></div></section>
     ${moments()}
-    <section class="sec"><div class="wrap">${lbl('Global')}<h2 class="sec-title">Events trending worldwide</h2>${grid(world,'world')}</div></section>
-    ${hostBand()}${appSection()}`;
+    ${hostBand()}`;
 };
+/* home "What's on" = results for the hero search. Filters live in the hero bar (type, location, category, date, price);
+   this section only shows what's active as removable chips, so nothing is repeated. Returns search(state). */
+const HS_EV_DATES=[['','Any date'],['today','Today'],['tomorrow','Tomorrow'],['weekend','This weekend'],['week','This week'],['month','This month']];
+const HS_TS_MONTHS=()=>{const o=[['','Any month']],d=new Date();d.setDate(1);for(let i=0;i<9;i++){o.push([d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),MON[d.getMonth()]+' '+d.getFullYear()]);d.setMonth(d.getMonth()+1)}return o};
+function whatsOn(home){
+  const PER=8, S={term:'',cat:'all',date:'',price:'',city:home};
+  const norm=x=>String(x||'').toLowerCase();
+  const run=()=>{
+    const t=norm(S.term), c=S.city;
+    let l=cityList(c);
+    if(S.cat!=='all') l=l.filter(e=>AE.matchCat(e,S.cat));
+    if(t) l=l.filter(e=>[e.title,e.venue,e.host,AE.CAT_DEFS[e.cat]?.name].some(v=>norm(v).includes(t)));
+    l=filterEvents(l.filter(isLive),S.date,S.price,'date');
+    $('#whatsOn').textContent=`What's on in ${c.name}`; $('#whatsOn').previousElementSibling.textContent=c.slug===home.slug?`${c.name} · your city`:c.name;
+    $('#sceneGrid').innerHTML=l.length?grid(l.slice(0,PER)):`<div class="empty"><i class="fa fa-search"></i>No events match these filters. Try another date or category.</div>`;
+    const chips=[];
+    if(S.term) chips.push(['term',`“${S.term}”`]);
+    if(S.date) chips.push(['date',HS_EV_DATES.find(d=>d[0]===S.date)[1]]);
+    if(S.price) chips.push(['price',S.price==='free'?'Free':'Paid']);
+    if(c.slug!==home.slug) chips.push(['city',c.name]);
+    const base=cityList(c).filter(isLive);
+    $$('#woCats [data-cat]').forEach(b=>{const k=b.dataset.cat, on=k===S.cat;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);b.hidden=!on&&k!=='all'&&!base.some(e=>AE.matchCat(e,k))});
+    $('#woCount').textContent=`${l.length} event${l.length===1?'':'s'}${chips.length?' matching':' happening now'}`;
+    $('#woChips').innerHTML=chips.map(([k,v])=>`<button type="button" class="wo-chip" data-rm="${k}" aria-label="Remove filter ${esc(v)}">${esc(v)} <i class="fa fa-times"></i></button>`).join('')+(chips.length>1?'<button type="button" class="wo-reset" data-rm="all">Clear all</button>':'');
+    $$('#woChips [data-rm]').forEach(b=>b.onclick=()=>{const k=b.dataset.rm; if(k==='all'||k==='term')S.term=''; if(k==='all'||k==='cat')S.cat='all'; if(k==='all'||k==='date')S.date=''; if(k==='all'||k==='price')S.price=''; if(k==='all'||k==='city')S.city=home; search.sync(S); run();});
+    const more=$('#woMore'), q=new URLSearchParams({city:c.name}); if(S.term) q.set('q',S.term);
+    more.href='tradeshows.html?'+q; more.textContent=S.term?`See trade shows for “${S.term}” in ${c.name} ↗`:`See trade shows in ${c.name} ↗`;
+  };
+  run();
+  $$('#woCats [data-cat]').forEach(b=>b.onclick=()=>{S.cat=b.dataset.cat;run()});
+  const search=(st,scroll=true)=>{Object.assign(S,st);run();scroll&&$('#whatsOn').scrollIntoView({behavior:'smooth',block:'start'})};
+  search.sync=()=>{}; search.state=S;
+  return search;
+}
+
+/* hero search bar: one focused input, filters you can see, and a location picker
+   (your recommended city first, then other cities, or search any city) */
+function heroSearch(home, results){
+  const f=$('#heroSearch'), q=$('#hsQ'), pop=$('#hsPop'), locBtn=$('#hsLoc'), segs=$$('.hero-copy [data-type]');
+  let type='events', city=home;
+  const S0={cat:'all',date:'',price:''};
+  const paint=()=>{
+    segs.forEach(b=>{const on=b.dataset.type===type;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+    $('#hsLocName').textContent=city.name; locBtn.classList.toggle('set',city.slug!==home.slug);
+    q.placeholder=type==='events'?'Search concerts, parties, venues…':'Search trade shows, industries, organisers…';
+  };
+  const submit=()=>{
+    const term=q.value.trim();
+    if(type==='tradeshows'){ const p=new URLSearchParams(); if(term)p.set('q',term); if(city.slug!=='anywhere')p.set('city',city.name); location.href='tradeshows.html'+(p.toString()?'?'+p:''); return; }
+    results({...S0,term,city:city.slug==='anywhere'?home:city});
+  };
+  results.sync=S=>{q.value=S.term;city=S.city;paint()};
+  segs.forEach(b=>b.onclick=()=>{type=b.dataset.type;if(type==='events'&&city.slug==='anywhere')city=home;paint();q.focus()});  /* location popover */
+  const others=AE.CITIES.filter(x=>x.slug!=='online'&&x.slug!==home.slug);
+  const sameCountry=others.filter(x=>x.country===home.country), rest=others.filter(x=>x.country!==home.country);
+  const item=(x,tag)=>`<button type="button" class="hs-city ${x.slug===city.slug?'on':''}" data-slug="${x.slug}"><i class="fa ${x.slug==='anywhere'?'fa-globe':'fa-map-marker'}"></i><span>${esc(x.name)}${x.country?`<small>${esc(x.country)}</small>`:''}</span>${tag?`<em>${tag}</em>`:''}</button>`;
+  const renderPop=(term='')=>{
+    const s=term.trim().toLowerCase();
+    const list=s?others.filter(x=>(x.name+' '+x.country).toLowerCase().includes(s)):null;
+    pop.innerHTML=`<div class="hs-pop-search"><i class="fa fa-search"></i><input id="hsCityQ" placeholder="Search any city" value="${esc(term)}" aria-label="Search any city" autocomplete="off"></div>
+      <div class="hs-pop-list">${list?(list.slice(0,10).map(x=>item(x)).join('')||`<button type="button" class="hs-city" data-custom="${esc(term.trim())}"><i class="fa fa-search"></i><span>Search events in “${esc(term.trim())}”</span></button>`)
+        :`<div class="hs-pop-h">Recommended for you</div>${item(home,'Your city')}
+          ${sameCountry.length?`<div class="hs-pop-h">More in ${esc(home.country)}</div>${sameCountry.slice(0,4).map(x=>item(x)).join('')}`:''}
+          <div class="hs-pop-h">Popular cities</div>${rest.slice(0,6).map(x=>item(x)).join('')}
+          ${type==='tradeshows'?item({slug:'anywhere',name:'Anywhere',country:''}):''}`}</div>
+      <button type="button" class="hs-pop-foot" id="hsSetHome"><i class="fa fa-crosshairs"></i> Change my recommended city</button>`;
+    const inp=$('#hsCityQ',pop); inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('.hs-city',pop)?.click()}}; inp.oninput=()=>{renderPop(inp.value);const n=$('#hsCityQ',pop);n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+    $$('[data-slug]',pop).forEach(b=>b.onclick=()=>{const s=b.dataset.slug;city=s==='anywhere'?{slug:'anywhere',name:'Anywhere'}:(s===home.slug?home:AE.CITIES.find(x=>x.slug===s));closePop();paint();if(type==='events')submit()});
+    $$('[data-custom]',pop).forEach(b=>b.onclick=()=>{const n=b.dataset.custom;city={slug:n.toLowerCase().replace(/\s+/g,'-'),name:n.replace(/\b\w/g,m=>m.toUpperCase()),country:''};closePop();paint();if(type==='events')submit()});
+    $('#hsSetHome',pop).onclick=()=>{closePop();cityModal()};
+  };
+  const openPop=()=>{renderPop();pop.hidden=false;locBtn.setAttribute('aria-expanded','true');setTimeout(()=>$('#hsCityQ',pop)?.focus(),0)};
+  const closePop=()=>{pop.hidden=true;locBtn.setAttribute('aria-expanded','false')};
+  locBtn.onclick=e=>{e.stopPropagation();pop.hidden?openPop():closePop()};
+  document.addEventListener('click',e=>{if(!pop.hidden&&!e.target.closest('.hs-loc'))closePop()});
+  f.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){e.stopPropagation();closePop();locBtn.focus()}});
+    paint();
+  /* typing suggestions stay on the main input; Enter / Search runs the filtered search */
+  attachSuggest(f,()=>submit());
+}
+
 P.home.after=()=>{
+  const home=currentCity(), results=whatsOn(home);
   window.AEPRO&&AEPRO.renderSpotlight($('#spotlight'));
-  attachSuggest($('#heroSearch'));$('#heroCity').onclick=cityModal;
-  // hero slideshow + numbered strip, same rhythm as the Allura Media hero (6 s per slide)
-  const sl=$$('.hero-slide'), st=$$('.hero-strip li'); let i=0;
-  setInterval(()=>{i=(i+1)%st.length;sl.forEach((s,k)=>s.classList.toggle('is-active',k===i%sl.length));st.forEach((s,k)=>{s.classList.remove('is-active');void s.offsetWidth;s.classList.toggle('is-active',k===i)})},6000);
+  heroSearch(home,results);
+  // background slideshow (6 s per slide); the progress bars in the hero foot jump to a photo and restart the timer
+  const sl=$$('.hero-slide'), dots=$$('.hero-dots button'); let i=0, timer;
+  const go=n=>{i=(n+sl.length)%sl.length;sl.forEach((s,k)=>s.classList.toggle('is-active',k===i));dots.forEach((d,k)=>{d.classList.toggle('is-active',k===i);d.setAttribute('aria-pressed',k===i)});clearInterval(timer);timer=setInterval(()=>go(i+1),6000)};
+  dots.forEach((d,k)=>d.onclick=()=>go(k)); go(0);
+  // hero numbers count up once the scan data arrives
+  const countUp=(el,n)=>{
+    if(!n||matchMedia('(prefers-reduced-motion: reduce)').matches){el.textContent=fmtN(n);return}
+    const t0=performance.now(),dur=1400,tick=t=>{const p=Math.min(1,(t-t0)/dur);el.textContent=fmtN(Math.round(n*(1-Math.pow(1-p,4))));if(p<1)requestAnimationFrame(tick)};
+    requestAnimationFrame(tick);
+    setTimeout(()=>{el.textContent=fmtN(n)},dur+60); // frames don't run while the page is occluded: always land on the real number
+  };
   // upcoming trade shows teaser from the daily scan
   loadTradeshows().then(d=>{
     const t=new Date().toISOString().slice(0,10);
     const list=d.events.filter(e=>e.precision==='day'&&e.start>=t).slice(0,6);
+    const up=d.events.filter(e=>!e.past), uniq=f=>new Set(up.map(f).filter(Boolean)).size;
+    const setN=(id,n)=>{const el=$('#'+id); if(el) countUp(el,n)};
+    setN('tsN',d.upcoming||up.length); setN('ctyN',uniq(e=>e.country)); setN('cityN',uniq(e=>String(e.city||'').split(/[,(]/)[0].trim().toLowerCase()));
+    setN('indN',new Set(up.flatMap(e=>(e.industries||'').split(', ')).filter(Boolean)).size);
+    const cc={}; up.forEach(e=>{if(e.country)cc[e.country]=(cc[e.country]||0)+1});
+    /* popular = most upcoming trade shows; both lists lead with the USA */
+    const US='USA', row=(href,i,name,sub,n)=>`<li><a href="${href}"><span class="cx-n">${String(i+1).padStart(2,'0')}</span><span class="cx-name">${esc(name)}${sub?`<small>${esc(sub)}</small>`:''}</span><span class="cx-c">${fmtN(n)} trade shows</span><i class="fa fa-angle-right" aria-hidden="true"></i></a></li>`;
+    const topC=Object.entries(cc).sort((a,b)=>(b[0]===US)-(a[0]===US)||b[1]-a[1]).slice(0,6);
+    const isUS=c=>/^(usa|us|united states( of america)?)$/i.test(String(c||'').trim());
+    const ct={}; up.forEach(e=>{const k=String(e.city||'').toLowerCase().split(/[,(]/)[0].trim(); if(!/\p{L}/u.test(k))return; const cn=isUS(e.country)?US:(e.country||''), o=(ct[k+'|'+cn] ||= {n:0,label:e.city.split(/[,(]/)[0].trim(),country:cn,raw:e.country}); o.n++});
+    const cities=Object.values(ct).sort((a,b)=>b.n-a.n), usC=cities.filter(x=>x.country===US).slice(0,3), intl=cities.filter(x=>x.country!==US).slice(0,6-usC.length);
+    const topCity=[...usC,...intl];
+    if(topCity.length) $('#homeCityList').innerHTML=topCity.map((x,i)=>row(`tradeshows.html?city=${encodeURIComponent(x.label)}${x.country&&x.country!==US?`&country=${encodeURIComponent(x.raw)}`:''}`,i,x.label,x.country,x.n)).join('');
+    if(topC.length){ $('#homeCountryList').innerHTML=topC.map(([k,n],i)=>row(`tradeshows.html?country=${encodeURIComponent(k)}`,i,k,'',n)).join(''); $('#homeCountryAll').firstChild.textContent=`All ${fmtN(Object.keys(cc).length)} countries `; $('#homeCountries').hidden=false; }
     $('#homeTs').innerHTML=list.map(tsRow).join('')||'<div class="empty">Trade show data appears after the first scan.</div>';
     $('#homeTs').closest('section').querySelector('.sec-title').firstChild.textContent=`${fmtN(d.upcoming||d.events.filter(e=>!e.past).length)} upcoming trade shows & expos `;
-  }).catch(()=>{$('#homeTs').closest('section').remove()});
+  }).catch(()=>{$('#homeTs').closest('section').remove();$('#heroStats')?.remove()});
 };
-
-function subnav(city, active){
-  active=active||'';
-  const item=s=>{const d=AE.CAT_DEFS[s];return `<a href="${L.cat(city,s)}" class="${s===active?'on':''}" role="menuitem"><span class="dd-emo">${d.emo}</span>${d.name}</a>`};
-  return `<nav class="subnav" aria-label="Categories"><div class="wrap"><div class="subnav-track">${AE.NAV_CATS.map((n,i)=>n.dd
-    ?`<div class="dd ${n.dd.includes(active)?'has-active':''}"><button type="button" class="dd-btn" aria-haspopup="true" aria-expanded="false" data-dd="${i}">${n.name} <i class="fa fa-angle-down"></i></button><div class="dd-menu" role="menu" id="dd-${i}">${n.dd.map(item).join('')}</div></div>`
-    :`<a href="${n.slug==='trade-shows'?'tradeshows.html?city='+encodeURIComponent((cityOf(city)||currentCity()).name):n.slug?L.cat(city,n.slug):L.city(city)}" class="${n.slug===active?'active':''}">${n.slug==='trade-shows'?'🏢 ':''}${n.name}</a>`).join('')}</div></div></nav>`;
-}
-function subnavAfter(){
-  const closeAll=()=>$$('.subnav .dd.open').forEach(d=>{d.classList.remove('open');$('.dd-btn',d).setAttribute('aria-expanded','false')});
-  const place=dd=>{const r=$('.dd-btn',dd).getBoundingClientRect(),m=$('.dd-menu',dd);m.style.left=Math.min(r.left,innerWidth-m.offsetWidth-12)+'px';m.style.top=(r.bottom+4)+'px'};
-  const open=dd=>{closeAll();dd.classList.add('open');$('.dd-btn',dd).setAttribute('aria-expanded','true');place(dd)};
-  $$('.subnav .dd').forEach(dd=>{
-    const btn=$('.dd-btn',dd);
-    btn.onclick=e=>{e.stopPropagation();dd.classList.contains('open')?closeAll():open(dd)};
-    if(matchMedia('(hover:hover) and (pointer:fine)').matches){let t;dd.addEventListener('mouseenter',()=>{clearTimeout(t);open(dd)});dd.addEventListener('mouseleave',()=>{t=setTimeout(()=>dd.classList.remove('open'),180)})}
-    btn.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();open(dd);$('.dd-menu a',dd)?.focus()}});
-    $('.dd-menu',dd).addEventListener('keydown',e=>{const a=$$('.dd-menu a',dd),i=a.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();a[(i+1)%a.length].focus()}if(e.key==='ArrowUp'){e.preventDefault();a[(i-1+a.length)%a.length].focus()}if(e.key==='Escape'){closeAll();btn.focus()}});
-  });
-  document.addEventListener('click',e=>{if(!e.target.closest('.subnav .dd'))closeAll()});
-  addEventListener('scroll',closeAll,{passive:true}); $('.subnav-track')?.addEventListener('scroll',closeAll,{passive:true});
-  const act=$('.subnav .active, .subnav .has-active'); act&&act.scrollIntoView({inline:'center',block:'nearest'});
-}
-
-P.city = ()=>{
-  const c=currentCity(); store.set('city',c.slug);
-  const evs=AE.EVENTS.filter(e=>e.city===c.slug);
-  const list = evs.length?evs:AE.EVENTS.filter(e=>e.country===c.country||true).slice(0,12);
-  const feats=list.filter(e=>e.pick||e.featured).slice(0,6); const slides=feats.length?feats:list.slice(0,4);
-  document.title=`Things to Do & Events in ${c.name} | Allura Events`;
-  const near=AE.CITIES.filter(x=>x.slug!==c.slug&&x.slug!=='online').slice(0,8);
-  return subnav(c.slug,'')+`<div class="wrap">
-    <section class="feat-car" id="car"><button class="car-arrow l" data-car="-1" aria-label="Previous"><i class="fa fa-angle-left"></i></button><button class="car-arrow r" data-car="1" aria-label="Next"><i class="fa fa-angle-right"></i></button>
-      ${slides.map((e,i)=>`<div class="feat-slide ${i?'':'on'}"><a class="img" href="${L.ev(e.id)}">${cover(e,true)}</a><div>
-        <span class="pick">🏅 ${e.pick?'Editor\'s pick':'Featured'}</span><h2>${esc(e.title)}</h2><div class="when">${fmtDate(e.date)} • ${e.time}</div>
-        <div class="act"><a class="btn btn-dark" href="${L.ev(e.id)}" style="border-radius:3px">Find Tickets</a>${faces(+e.id)}<span>${e.interested}+ Interested</span><span class="ft"><i class="fa fa-info-circle"></i> Featured</span></div></div></div>`).join('')}
-      <div class="dots">${slides.map((_,i)=>`<button class="${i?'':'on'}" data-dot="${i}" aria-label="Slide ${i+1}"></button>`).join('')}</div></section>
-    <section class="city-intro"><div><h1>All Events in <b>${esc(c.name)}</b></h1><p>${esc(c.name)} offers a rich mix of events, from intimate community workshops to large-scale concerts and festivals. Whether you're seeking a quiet art class or a night out dancing, there's always something happening here.</p>
-      <button class="join" id="joinComm">Join the community <i class="fa fa-plus"></i></button></div><div class="landmark">${c.emo}</div></section>
-    <section class="sec"><h2 class="sec-title">${esc(c.name)}'s Most-Loved</h2>
-      <div class="toggle-pills"><button class="pill on" data-mode="events"><i class="fa fa-calendar"></i> Events</button><button class="pill" data-mode="things"><i class="fa fa-lightbulb-o"></i> Things to do <span class="badge-new">New</span></button></div>
-      <div id="mlBody">${catTiles(c.slug)}</div></section>
-    <section class="sec"><h2 class="sec-title">${esc(c.name)}'s Scene 🤩</h2>
-      <div class="scene-tabs">${AE.SCENE.map((s,i)=>`<button class="${i?'':'on'}" data-scene="${s.slug}"><span>${s.emo}</span>${s.name}</button>`).join('')}</div>
-      <div id="sceneGrid"></div><div class="btn-center"><a class="btn btn-outline" href="category.html?c=${c.slug}&cat=all" style="border-radius:3px;min-width:160px">View all Events</a></div></section>
-    <section class="sec"><h2 class="sec-title">Explore events by date</h2><div class="date-chips">
-      ${[['today','Today'],['tomorrow','Tomorrow'],['weekend','This Weekend'],['week','This Week'],['month','This Month']].map(([k,t],i)=>`<a class="date-chip" href="category.html?c=${c.slug}&cat=all&date=${k}"><b>${t}</b><span>${[0,1,2,3,4].map(()=>'')[i]||''}${fmtN(Math.max(3,Math.round(c.count/(40-i*7))))} events</span></a>`).join('')}</div></section>
-    ${['concerts','parties','comedy','food-drinks'].map(cat=>{const l=list.filter(e=>e.cat===cat).slice(0,4); if(!l.length) return ''; const C=catOf(cat);
-      return `<section class="sec" style="padding-top:10px"><h2 class="sec-title">${C.name} in ${esc(c.name)} <a class="more" href="${L.cat(c.slug,cat)}">View all <i class="fa fa-angle-right"></i></a></h2>${grid(l)}</section>`}).join('')}
-    <section class="sec" id="cityTs" style="display:none"></section>
-    <section class="sec"><h2 class="sec-title">Explore Events around you</h2><div class="city-cards">${near.slice(0,5).map(x=>`<a class="city-card" href="${L.city(x.slug)}"><span class="ic"><i class="fa fa-map-marker"></i></span><span><b>${x.name}</b><span>${fmtN(x.count)}+ Events</span></span></a>`).join('')}</div></section>
-    <section class="sec"><h2 class="sec-title">Must Visit Places of ${esc(c.name)}!</h2><div class="places">${[['🏛️','City Museum','Art & history'],['🌳','Central Gardens','Parks & nature'],['🎭','Grand Theatre','Performing arts'],['🍜','Night Market','Food & drinks']].map(p=>`<div class="place"><div class="ph" style="background:${c.sky}">${p[0]}</div><div class="t"><b>${p[1]}</b><span>${p[2]}</span></div></div>`).join('')}</div></section>
-    <section class="sec faq"><h2 class="sec-title">Frequently Asked Questions</h2>${AE.FAQ(c.name).map(f=>`<details><summary>${esc(f[0])}</summary><p>${esc(f[1])}</p></details>`).join('')}</section>
-  </div>${moments()}${hostBand()}${appSection()}`;
-};
-P.city.after=()=>{
-  subnavAfter();
-  const c=currentCity(); const evs=AE.EVENTS.filter(e=>e.city===c.slug); const base=evs.length?evs:AE.EVENTS.slice(0,12);
-  const scene=s=>{$('#sceneGrid').innerHTML=grid((s==='all'?base:base.filter(e=>e.cat===s)).slice(0,8))};
-  scene('all');
-  $$('[data-scene]').forEach(b=>b.onclick=()=>{$$('[data-scene]').forEach(x=>x.classList.remove('on'));b.classList.add('on');scene(b.dataset.scene)});
-  let i=0; const sl=$$('.feat-slide'), dots=$$('[data-dot]');
-  const go=n=>{i=(n+sl.length)%sl.length;sl.forEach((s,k)=>s.classList.toggle('on',k===i));dots.forEach((d,k)=>d.classList.toggle('on',k===i))};
-  $$('[data-car]').forEach(b=>b.onclick=()=>go(i+ +b.dataset.car)); dots.forEach(d=>d.onclick=()=>go(+d.dataset.dot));
-  setInterval(()=>go(i+1),6000);
-  $('#joinComm').onclick=()=>requireAuth(()=>toast('You joined the '+c.name+' community!'));
-  loadTradeshows().then(d=>{
-    const cn=c.name.toLowerCase(), m=d.events.filter(e=>!e.past&&e.city&&(e.city.toLowerCase()===cn||e.city.toLowerCase().startsWith(cn+',')||e.city.toLowerCase().startsWith(cn+' (')));
-    if(!m.length) return;
-    const box=$('#cityTs'); box.style.display='';
-    box.innerHTML=`<div class="sec-label">Trade shows</div><h2 class="sec-title">Trade shows &amp; expos in ${esc(c.name)} <a class="more" href="tradeshows.html?city=${encodeURIComponent(c.name)}">All ${fmtN(m.length)} ↗</a></h2>${m.slice(0,6).map(tsRow).join('')}`;
-  }).catch(()=>{});
-  $$('[data-mode]').forEach(b=>b.onclick=()=>{$$('[data-mode]').forEach(x=>x.classList.remove('on'));b.classList.add('on');
-    $('#mlBody').innerHTML=b.dataset.mode==='events'?catTiles(c.slug):`<div class="cat-tiles">${[['Sightseeing','🗺️'],['Tours','🚌'],['Workshops','🛠️'],['Wellness','🧘'],['Kids & Family','🧸'],['Nightlife','🌃'],['Sports','⚽'],['Outdoors','🏕️'],['Classes','📚']].map(t=>`<a class="cat-tile" href="category.html?c=${c.slug}&cat=all" style="background:linear-gradient(90deg,#f1fbf6,#c8f0db)"><span>${t[0]}</span><span class="emo">${t[1]}</span></a>`).join('')}</div>`});
-};
-
 function filterEvents(list, date, price, sort){
   const t=new Date();t.setHours(0,0,0,0); const day=864e5;
   if(date==='today') list=list.filter(e=>e.date-t<day);
@@ -459,8 +555,9 @@ function filterEvents(list, date, price, sort){
   if(date==='weekend') list=list.filter(e=>[0,5,6].includes(e.date.getDay())&&e.date-t<7*day);
   if(date==='week') list=list.filter(e=>e.date-t<7*day);
   if(date==='month') list=list.filter(e=>e.date-t<31*day);
-  if(price==='free') list=list.filter(e=>!e.price);
-  if(price==='paid') list=list.filter(e=>e.price);
+  // allevents.in listings don't say what tickets cost, so they match neither price filter
+  if(price==='free') list=list.filter(e=>(!e.live||e.priced)&&!e.price);
+  if(price==='paid') list=list.filter(e=>(!e.live||e.priced)&&e.price);
   if(sort==='date') list=[...list].sort((a,b)=>a.date-b.date);
   if(sort==='popular') list=[...list].sort((a,b)=>b.interested-a.interested);
   return list;
@@ -485,23 +582,8 @@ function listingAfter(base, onCat){
     $('#lgrid').innerHTML=grid(l);
     onCat&&onCat(c?c.value:'all');
   };
-  [d,p,s,c].forEach(x=>x&&(x.onchange=()=>{if(x===c){history.replaceState(0,'','category.html?c='+currentCity().slug+'&cat='+c.value);const n=c.value==='all'?'All Events':AE.CAT_DEFS[c.value].name;$('.list-head h1').textContent=n+' in '+currentCity().name;$$('.subnav a,.subnav .dd').forEach(a=>a.classList.remove('active','on','has-active'))}run()})); run();
+  [d,p,s,c].forEach(x=>x&&(x.onchange=run)); run();
 }
-
-P.category = ()=>{
-  const c=currentCity(), cat=qs.get('cat')||'all', C=catOf(cat);
-  const name = cat==='all'?'All Events':(C?C.name:cat.replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase()));
-  document.title=`${name} in ${c.name} | Allura Events`;
-  return subnav(c.slug,cat==='all'?'':cat)+listingPage(`${name} in ${esc(c.name)}`,`Discover the best ${name.toLowerCase()} happening in ${esc(c.name)}. Save the ones you like and get reminders.`,null,true);
-};
-P.category.after=()=>{subnavAfter();const c=currentCity();
-  listingAfter(()=>[['',AE.EVENTS.filter(e=>e.city===c.slug)],[`Nothing in this category in ${esc(c.name)} right now — showing ${esc(c.country||'nearby')} instead.`,AE.EVENTS.filter(e=>c.country&&e.country===c.country)],[`Nothing in this category near ${esc(c.name)} yet — showing worldwide picks.`,AE.EVENTS]],
-  cat=>{ // trade shows from the daily scan on Business / Exhibitions / Trade Shows
-    const box=$('#lts'); box.innerHTML=''; if(!(AE.CAT_DEFS[cat]||{}).tradeshows) return;
-    loadTradeshows().then(d=>{const cn=c.name.toLowerCase();const m=d.events.filter(e=>tsLive(e)&&e.city&&e.city.toLowerCase().split(/[,(]/)[0].trim()===cn);
-      if(m.length) box.innerHTML=`<section class="sec" style="padding-top:30px"><div class="sec-label">Trade shows</div><h2 class="sec-title">${fmtN(m.length)} trade shows &amp; expos in ${esc(c.name)} <a class="more" href="tradeshows.html?city=${encodeURIComponent(c.name)}">See all ↗</a></h2>${m.slice(0,8).map(tsRow).join('')}</section>`}).catch(()=>{});
-  });
-};
 
 P.search = ()=>{const q=qs.get('q')||''; document.title=`Search "${q}" | Allura Events`;
   return listingPage(`Results for "${esc(q)}"`,`Showing events matching your search across all cities.`,null,true)};
@@ -513,10 +595,90 @@ P.search.after=()=>{const q=(qs.get('q')||'').toLowerCase();listingAfter(()=>AE.
 P.online = ()=>{document.title='Virtual Events | Allura Events';return listingPage('Virtual Events','Join live-streamed workshops, talks, concerts and more from anywhere.',null,false)};
 P.online.after=()=>listingAfter(()=>AE.EVENTS.filter(e=>e.city==='online'));
 
-P.recommended = ()=>{document.title='Events for You | Allura Events';const u=user();
-  return listingPage('Events for You',u?`Hand-picked for you, ${esc(u.name.split(' ')[0])}, based on what you\'ve saved and where you are.`:'Personalised picks based on your city and interests. <a href="#" id="sgn" style="color:var(--link)">Sign in</a> to improve recommendations.',null,false)};
-P.recommended.after=()=>{$('#sgn')&&($('#sgn').onclick=e=>{e.preventDefault();authModal(()=>location.reload())});
-  listingAfter(()=>{const s=saved(); const cats=AE.EVENTS.filter(e=>s.includes(e.id)).map(e=>e.cat); return [...AE.EVENTS].sort((a,b)=>(cats.includes(b.cat)-cats.includes(a.cat))||(b.interested-a.interested)).slice(0,16)})};
+/* ---------- For You: scored picks ----------
+   Signals: interests (ticked on the page, else inferred from saved + booked events), your city, how soon it is,
+   popularity and editor flags. Saved, booked and your own events are left out. Each card says why it was picked. */
+const FY_TOP=9, FY_ROW=4;   // rendered counts; CSS trims them to whole rows (see .fy-top / .fy-row)
+function fyProfile(){
+  const ids=new Set([...saved(), ...store.get('tickets',[]).map(t=>String(t.id))]);
+  const liked=AE.EVENTS.filter(e=>ids.has(e.id)), catN={};
+  liked.forEach(e=>catN[e.cat]=(catN[e.cat]||0)+1);
+  const ticked=store.get('interests',null);
+  return {city:currentCity(), ids, catN, ticked, likedN:liked.length, likedCities:new Set(liked.map(e=>e.city)),
+    interests:ticked||Object.keys(catN).sort((a,b)=>catN[b]-catN[a])};
+}
+function fyRank(pool,p){
+  const t0=new Date(); t0.setHours(0,0,0,0);
+  const maxI=Math.max(1,...AE.EVENTS.map(e=>e.interested)), name=c=>(catOf(c)||{name:c}).name;
+  const byI=pool.map(e=>e.interested).sort((a,b)=>b-a), hot=byI[Math.floor(byI.length/4)]||Infinity;   // top quarter counts as "popular"
+  return pool.map(e=>{
+    const days=Math.max(0,Math.round((e.date-t0)/864e5));
+    const here=e.city===p.city.slug, online=e.city==='online', been=p.likedCities.has(e.city);
+    const cat=p.interests.includes(e.cat) ? 3+Math.min(1.5,(p.catN[e.cat]||0)*.5)+(p.interests[0]===e.cat?.5:0) : 0;
+    const place=here?3:(online||been)?1:0;
+    const soon=days<=2?1.5:days<=7?1:days<=14?.5:0;
+    const pop=1.5*Math.log(1+e.interested)/Math.log(1+maxI);
+    const edit=e.pick?.75:(e.featured||e.trending)?.5:0;
+    const why = cat&&here ? ['fa-heart-o',`${name(e.cat)} in ${p.city.name}`]
+      : cat ? ['fa-heart-o',`Because you like ${name(e.cat)}`]
+      : here ? ['fa-map-marker',`${days===0?'Today in':days===1?'Tomorrow in':e.interested>=hot?'Popular in':'In'} ${p.city.name}`]
+      : online ? ['fa-globe','Online, join from anywhere']
+      : been ? ['fa-map-marker',`You saved events in ${e.cityName}`]
+      : days<=2 ? ['fa-clock-o','Happening soon'] : ['fa-fire','Popular right now'];
+    return {e, score:cat+place+soon+pop+edit, why:`<div class="ev-why"><i class="fa ${why[0]}" aria-hidden="true"></i> ${esc(why[1])}</div>`};
+  }).sort((a,b)=>b.score-a.score);
+}
+// greedy pick: every repeat of a category costs 0.8, so the top picks aren't one category deep
+function fyDiverse(ranked,n){
+  const out=[], seen={}, rest=[...ranked];
+  while(out.length<n&&rest.length){
+    let bi=0, bs=-Infinity; rest.forEach((r,i)=>{const s=r.score-.8*(seen[r.e.cat]||0); if(s>bs){bs=s;bi=i}});
+    const [r]=rest.splice(bi,1); seen[r.e.cat]=(seen[r.e.cat]||0)+1; out.push(r);
+  }
+  return out;
+}
+P.recommended = ()=>{document.title='Events for You | Allura Events';
+  return `<div class="wrap fy"><div class="list-head"><h1>Events for You</h1><p id="fyLead"></p><div class="fy-int" id="fyInt"></div></div><div id="fyBody"></div></div>`};
+P.recommended.after=()=>{
+  const F={date:qs.get('date')||'',price:'',sort:''};
+  const sel=(k,opts)=>`<select data-f="${k}" aria-label="${k==='sort'?'Sort by':'Filter by '+k}">${opts.map(([v,t])=>`<option value="${v}" ${F[k]===v?'selected':''}>${t}</option>`).join('')}</select>`;
+  const filters=()=>`<div class="filters">${sel('date',[['','Any date'],['today','Today'],['tomorrow','Tomorrow'],['weekend','This weekend'],['week','This week'],['month','This month']])}${sel('price',[['','Any price'],['free','Free'],['paid','Paid']])}${sel('sort',[['','Relevance'],['date','Date'],['popular','Popularity']])}</div>`;
+  const sec=(title,sub,items,cls,right)=>items.length?`<section class="fy-sec"><div class="fy-h"><div><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>${right||''}</div><ul class="ev-grid ${cls||''}">${items.map(r=>card(r.e,'fy',r.why)).join('')}</ul></section>`:'';
+  const run=()=>{
+    const p=fyProfile(), u=user(), city=esc(p.city.name), first=u?esc((u.name||'').split(' ')[0]):'';
+    const basis=[p.likedN?`the ${p.likedN} event${p.likedN===1?'':'s'} you saved or booked`:'', p.ticked&&p.ticked.length?'your interests':'', city].filter(Boolean);
+    $('#fyLead').innerHTML = !u ? `Picks for ${city}. <a href="#" id="sgn">Sign in</a> to save events and sharpen them.`
+      : basis.length>1 ? `Picked for you${first?', '+first:''}, from ${basis.slice(0,-1).join(', ')} and ${basis.at(-1)}.`
+      : `Picked for ${city}${first?', '+first:''}. Tick a few interests or save events to sharpen these.`;
+    $('#sgn')&&($('#sgn').onclick=e=>{e.preventDefault();authModal(()=>location.reload())});
+    $('#fyInt').innerHTML=`<span class="fy-int-l" id="fyIntL">Your interests</span>${AE.CATEGORIES.map(c=>{const on=p.interests.includes(c.slug);return `<button type="button" class="pill ${on?'on':''}" data-int="${c.slug}" aria-pressed="${on}">${c.emo} ${esc(c.name)}</button>`}).join('')}${p.ticked?'<button type="button" class="fy-reset" id="fyReset">Reset</button>':''}`;
+    const ranked=fyRank(filterEvents(AE.EVENTS.filter(e=>isLive(e)&&!p.ids.has(e.id)&&!e.mine),F.date,F.price,''),p);
+    let html;
+    if(!ranked.length) html=`<section class="fy-sec"><div class="fy-h"><div><h2>${F.date||F.price?'No picks match':'You’re all caught up'}</h2></div>${filters()}</div><div class="empty"><i class="fa fa-calendar-times-o"></i>${F.date||F.price?'Nothing fits these filters. <button type="button" class="fy-reset" id="fyClear">Clear filters</button>':'You’ve saved or booked everything we have right now. New events are added regularly.'}</div></section>`;
+    else if(F.sort){
+      const l=[...ranked].sort(F.sort==='date'?(a,b)=>a.e.date-b.e.date:(a,b)=>b.e.interested-a.e.interested).slice(0,24);
+      html=sec(F.sort==='date'?'Your picks, soonest first':'Your picks, most popular first','',l,'',filters());
+    } else {
+      const top=fyDiverse(ranked,FY_TOP), used=new Set(top.map(r=>r.e.id)), ic=p.interests[0];
+      // a row needs at least 2 cards; a lone leftover stays available for the next row (and under Date / Popularity)
+      const take=(f,by)=>{const l=ranked.filter(r=>!used.has(r.e.id)&&f(r.e)).sort(by||(()=>0)).slice(0,FY_ROW); if(l.length<2) return []; l.forEach(r=>used.add(r.e.id)); return l};
+      const near=take(e=>e.city===p.city.slug,(a,b)=>a.e.date-b.e.date);
+      const like=ic?take(e=>e.cat===ic):[];
+      const pop=take(e=>e.city!==p.city.slug,(a,b)=>b.e.interested-a.e.interested);
+      html=sec('Top picks',p.interests.length?'Ranked by your interests, your city and what’s on soon.':'Ranked by your city, what’s on soon and what’s popular.',top,'fy-top',filters())
+        +sec(`More in ${city}`,'Soonest first.',near,'fy-row')
+        +(ic?sec(`More ${esc((catOf(ic)||{name:ic}).name)}`,'Your top interest.',like,'fy-row'):'')
+        +sec(`Popular beyond ${city}`,'The biggest draws in other cities.',pop,'fy-row');
+    }
+    $('#fyBody').innerHTML=html;
+    $$('#fyBody [data-f]').forEach(x=>x.onchange=()=>{F[x.dataset.f]=x.value; run(); $(`#fyBody [data-f="${x.dataset.f}"]`)?.focus()});
+    $('#fyClear')&&($('#fyClear').onclick=()=>{F.date=F.price=F.sort='';run()});
+    $$('#fyInt [data-int]').forEach(b=>b.onclick=()=>{const k=b.dataset.int, cur=fyProfile().interests;
+      store.set('interests',cur.includes(k)?cur.filter(x=>x!==k):[...cur,k]); run(); $(`#fyInt [data-int="${k}"]`)?.focus()});
+    $('#fyReset')&&($('#fyReset').onclick=()=>{store.set('interests',null);run()});
+  };
+  run();
+};
 
 /* ---------- event page ---------- */
 P.event = ()=>{
@@ -526,12 +688,12 @@ P.event = ()=>{
   const s=saved().includes(e.id);
   const related=AE.EVENTS.filter(x=>x.id!==e.id&&(x.city===e.city||x.cat===e.cat)).slice(0,4);
   const C=catOf(e.cat)||{name:'Events'};
-  return subnav(e.city,'')+`<div class="sticky-ev" id="stickyEv"><div class="wrap"><div class="th" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div><div><b>${esc(e.title)}</b><span><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)} • ${e.time} to 10:00 PM</span></div>
+  return `<div class="sticky-ev" id="stickyEv"><div class="wrap"><div class="th" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div><div><b>${esc(e.title)}</b><span><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)} • ${e.time} to 10:00 PM</span></div>
     <div class="right"><button class="star-btn ${s?'on':''}" data-save="${e.id}" aria-label="Save event" style="position:static;box-shadow:none"><i class="fa fa-star${s?'':'-o'}"></i></button><button class="star-btn" data-share aria-label="Share event" style="position:static;box-shadow:none"><i class="fa fa-share-square-o"></i></button><button class="btn btn-ticket" data-tickets>Tickets</button></div></div></div>
   <div class="wrap">
     <div class="ev-banner"><div class="blur" style="background:linear-gradient(135deg,${e.pal[0]},${e.pal[1]})"></div><div class="main">${cover(e,true)}</div></div>
     <div class="ev-layout"><div>
-      ${!isLive(e)?`<div class="ended-note"><i class="fa fa-calendar-times-o"></i> This event has ended and no longer appears in listings. <a href="${L.city(e.city)}" style="color:var(--accent);margin-left:auto">See what's on now ↗</a></div>`:''}
+      ${!isLive(e)?`<div class="ended-note"><i class="fa fa-calendar-times-o"></i> This event has ended and no longer appears in listings. <a href="${L.home}" style="color:var(--accent);margin-left:auto">See what's on now ↗</a></div>`:''}
       ${e.pick?`<span class="ev-pickbadge">🏆 Editor's pick in ${esc(e.cityName)}</span>`:''}
       <h1 class="ev-title">${esc(e.title)}</h1>
       <div class="ev-host"><span class="hav" style="background:${e.pal[1]};color:#fff">${e.host[0]}</span>${esc(e.host)} <i class="fa fa-check-circle ver"></i></div>
@@ -546,7 +708,7 @@ P.event = ()=>{
         Join ${esc(e.host)} for an unforgettable ${e.time.includes('PM')?'evening':'day'} at ${esc(e.venue)}. Expect great company, a buzzing atmosphere and plenty of moments worth sharing.<br><br>
         🎉 Doors open 30 minutes before start<br>🎟️ ${e.price?`Tickets from ${e.currency} ${e.price}`:'Free entry — RSVP recommended'}<br>📍 ${esc(e.address)}<br><br>
         Whether you're coming with friends or flying solo, this is one of ${esc(e.cityName)}'s most-loved ${esc(C.name.toLowerCase())} events this season. Spaces are limited, so save your spot early!<br><br>
-        Also check out other <a href="${L.cat(e.city,e.cat)}" style="color:var(--link)">${esc(C.name)} in ${esc(e.cityName)}</a> and <a href="${L.city(e.city)}" style="color:var(--link)">events in ${esc(e.cityName)}</a>.</div>
+        Also check out <a href="${L.home}" style="color:var(--link)">what's on</a> and <a href="${L.city(e.city)}" style="color:var(--link)">trade shows in ${esc(e.cityName)}</a>.</div>
         <button class="link-btn" style="margin-left:0" id="readMore">Read more <i class="fa fa-angle-down"></i></button>
         <div class="interest-bar">${faces(+e.id)}<span>${e.interested}+ people are Interested in this event, <b>How about you?</b></span><span style="margin-left:auto;display:flex;gap:14px"><button data-save="${e.id}"><i class="fa fa-check"></i> Yes</button><button id="noBtn"><i class="fa fa-times"></i> No</button></span></div></div>
       <div class="ev-sec"><h2 style="display:flex;justify-content:space-between">What's your take on this event? <small style="font-size:12px;font-weight:400;color:var(--muted)" id="rCount"></small></h2>
@@ -565,13 +727,12 @@ P.event = ()=>{
         <div class="ai-row"><button data-ext="1"><i class="fa fa-comments-o"></i> ChatGPT</button><button data-ext="1"><i class="fa fa-google"></i> Google AI</button></div></div>
       <div class="side-card"><h3>Host Details</h3><div class="host-mini"><span class="hav" style="background:${e.pal[0]};color:#fff">${e.host[0]}</span>${esc(e.host)} <i class="fa fa-check-circle" style="color:var(--link)"></i><i class="fa fa-angle-right chev"></i></div>
         <div class="host-btns"><button class="btn btn-outline" id="followBtn"><i class="fa fa-plus"></i> Follow</button><button class="btn btn-outline" id="msgBtn"><i class="fa fa-comment-o"></i> Message</button></div></div>
-      <div class="side-card"><h3>Explore more in ${esc(e.cityName)}</h3><div class="explore-list">${['concerts','music','festivals','crafts','comedy'].map(k=>`<a href="${L.cat(e.city,k)}"><i class="fa fa-external-link"></i>${catOf(k).name} Events in ${esc(e.cityName)}</a>`).join('')}</div>
-        <a class="btn btn-outline btn-block" href="${L.city(e.city)}" style="height:34px;font-weight:400;margin-top:10px">View all in ${esc(e.cityName)}</a></div>
+      <div class="side-card"><h3>More in ${esc(e.cityName)}</h3>
+        <a class="btn btn-outline btn-block" href="${L.city(e.city)}" style="height:34px;font-weight:400;margin-top:10px">Trade shows in ${esc(e.cityName)} ↗</a></div>
       <div class="small-btns"><button class="btn btn-outline" id="curBtn"><i class="fa fa-list"></i> Add to Curated List</button><button class="btn btn-outline" id="repBtn"><i class="fa fa-flag-o"></i> Report event</button></div>
     </aside></div></div>`;
 };
 P.event.after=()=>{
-  subnavAfter();
   const e=AE.EVENTS.find(x=>x.id===qs.get('id'))||AE.EVENTS[0];
   const st=$('#stickyEv'); addEventListener('scroll',()=>st.classList.toggle('show',scrollY>520),{passive:true});
   $$('[data-share]').forEach(b=>b.onclick=()=>shareModal(e));
@@ -618,9 +779,9 @@ function ticketModal(e){
 
 /* ---------- locations ---------- */
 P.locations=()=>`<section class="loc-hero"><h1>Explore Local Events</h1><div class="stats"><span>200M+ Events</span><span>30,000 Cities</span><span>4M People Exploring Events every month</span></div>
-  <form class="loc-form" id="locForm"><input id="locQ" placeholder="Enter your city here"><select id="locCat"><option value="all">All Events</option>${AE.CATEGORIES.map(c=>`<option value="${c.slug}">${c.name}</option>`).join('')}</select><button>Explore</button></form></section>
+  <form class="loc-form" id="locForm"><input id="locQ" placeholder="Enter your city here" aria-label="City"><button>Find trade shows</button></form></section>
   <div class="wrap"><div class="countries-grid">${Object.entries(AE.COUNTRIES).map(([k,v])=>`<div id="${encodeURIComponent(k)}"><h3>${k}</h3><ul>${v.map(c=>`<li><a href="${L.city(c.toLowerCase().replace(/\s+/g,'-'))}">${c}</a></li>`).join('')}<li><a href="#" data-more="${k}">View more ›</a></li></ul></div>`).join('')}</div></div>`;
-P.locations.after=()=>{$('#locForm').onsubmit=e=>{e.preventDefault();const c=$('#locQ').value.trim().toLowerCase().replace(/\s+/g,'-');if(!c)return toast('Please enter a city','fa-info-circle');const cat=$('#locCat').value;location.href=cat==='all'?L.city(c):L.cat(c,cat)};
+P.locations.after=()=>{$('#locForm').onsubmit=e=>{e.preventDefault();const c=$('#locQ').value.trim().toLowerCase().replace(/\s+/g,'-');if(!c)return toast('Please enter a city','fa-info-circle');location.href=L.city(c)};
   $$('[data-more]').forEach(a=>a.onclick=e=>{e.preventDefault();toast('Showing all cities in '+a.dataset.more,'fa-map-marker')});
   if(location.hash){const el=document.getElementById(location.hash.slice(1)); el&&setTimeout(()=>el.scrollIntoView({block:'center'}),50)}};
 
@@ -660,7 +821,7 @@ P.create.after=()=>{
 
 /* ---------- pricing ---------- */
 P.pricing=()=>`<section class="pr-hero"><span class="cur-pill">🇺🇸 US ($) <i class="fa fa-angle-down"></i></span><h1>Free for organisers. <i>Always.</i></h1>
-  <p>Listing, ticketing, and website integration are free on every standard event. Attendees cover a flat $1 ticket fee while you keep 100% of the price you set.</p>
+  <p>Placeholder text</p>
   <a class="btn btn-primary btn-lg" href="${L.create}" style="min-width:250px;border-radius:4px">Create event <i class="fa fa-long-arrow-right"></i></a>
   <div class="pr-stats"><div><b>$0</b>To <b>create</b> event</div><div><b>$0</b>To <b>list & sell</b> the tickets<br>on our platform with 20M+ users</div><div><b>$1</b>What <b>Attendees</b> pay per ticket</div></div></section>
   <div class="wrap"><div class="calc-wrap"><h2>Let’s keep it transparent</h2><p>What you earn, what we keep, and nothing hidden in between.</p>
@@ -731,9 +892,101 @@ P.about=()=>hero('About Allura Events','We help people discover the most happeni
 P.contact=()=>hero('Contact Us','We usually respond within one business day.')+`<div class="wrap"><div class="tool-grid"><form class="card-box" id="ctForm"><div class="row2"><div class="field"><label>Name</label><input required></div><div class="field"><label>Email</label><input type="email" required></div></div><div class="field"><label>Topic</label><select><option>I'm attending an event</option><option>I'm organising an event</option><option>Partnerships</option><option>Press</option><option>Other</option></select></div><div class="field"><label>Message</label><textarea required></textarea></div><button class="btn btn-primary btn-lg">Send message</button></form>
   <div><div class="card-box" style="margin-bottom:16px"><h3 style="font-size:16px;margin-bottom:6px"><i class="fa fa-life-ring" style="color:var(--link)"></i> Support Center</h3><p style="margin:0;font-size:14px">Browse help articles for attendees and organisers.</p><a href="${EXT}" style="color:var(--link);font-size:14px;display:inline-block;margin-top:8px">Visit Support Center →</a></div><div class="card-box"><h3 style="font-size:16px;margin-bottom:6px"><i class="fa fa-calendar-plus-o" style="color:var(--link)"></i> Organisers</h3><p style="margin:0;font-size:14px">Want help promoting your event? Book a free call with our team.</p><a href="${L.promote}" style="color:var(--link);font-size:14px;display:inline-block;margin-top:8px">Promote your event →</a></div></div></div></div>`;
 P.contact.after=()=>{$('#ctForm').onsubmit=e=>{e.preventDefault();toast('Thanks! Your message has been sent.');e.target.reset()}};
-const legal=(t,secs)=>hero(t,'Last updated: '+fmtLong(new Date()))+`<div class="wrap"><div class="prose">${secs.map(s=>`<h2>${s[0]}</h2><p>${s[1]}</p>`).join('')}</div></div>`;
-P.terms=()=>legal('Terms of Service',[['1. Acceptance of terms','By accessing Allura Events you agree to these terms. If you do not agree, please do not use the service.'],['2. Accounts','You are responsible for keeping your account secure and for all activity under it.'],['3. Events & tickets','Organisers are responsible for the accuracy of their listings and for delivering their events. Ticket refunds follow the organiser\'s refund policy.'],['4. Fees','Listing is free for standard events. A flat platform fee applies to paid tickets and is shown before checkout.'],['5. Acceptable use','Do not post unlawful, misleading or harmful content, or attempt to disrupt the service.'],['6. Liability','The service is provided "as is". To the extent permitted by law we are not liable for indirect damages.'],['7. Changes','We may update these terms; continued use means you accept the updated terms.']]);
-P.privacy=()=>legal('Privacy Policy',[['Information we collect','Account details you provide, events you interact with, and basic device and usage data.'],['How we use it','To personalise event recommendations, process tickets, send updates you opt into, and keep the service secure.'],['Sharing','When you buy a ticket, the organiser receives the details needed to deliver the event. We never sell your personal data.'],['Your choices','You can update your preferences, unsubscribe from emails, or request deletion of your account at any time.'],['Cookies','We use essential cookies to run the site and optional analytics cookies you can decline.'],['Contact','Questions about privacy? Reach us via the Contact page.']]);
+/* ---------- legal pages: Terms, Privacy, Cookies ----------
+   Written to match how the site works today: accounts, saved items, My calendar and eventsPro
+   live in the visitor's browser (localStorage) and payments are a demo. Update these texts when a
+   real backend, payment provider or analytics is added. Have them reviewed by a lawyer before relying on them. */
+const LEGAL_UPDATED = '12 December 2026';
+const LEGAL_PAGES = [['Terms of Service','terms.html','terms'],['Privacy Policy','privacy.html','privacy'],['Cookie Policy','cookies.html','cookies']];
+function legal(key, title, intro, summary, secs){
+  const slug=s=>s.toLowerCase().replace(/^\d+\.\s*/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  return `<section class="lg-hero"><div class="wrap"><div class="sec-label">Legal</div><h1>${title}</h1><p>${intro}</p>
+      <div class="lg-meta"><span><i class="fa fa-clock-o"></i> Last updated ${LEGAL_UPDATED}</span><button class="link-btn" id="lgPrint" style="margin:0"><i class="fa fa-print"></i> Print</button></div>
+      <nav class="lg-tabs" aria-label="Legal pages">${LEGAL_PAGES.map(([t,h,k])=>`<a href="${h}" class="${k===key?'on':''}" ${k===key?'aria-current="page"':''}>${t}</a>`).join('')}</nav></div></section>
+    <div class="wrap lg-layout">
+      <aside class="lg-toc"><h2>On this page</h2><ol>${secs.map(s=>`<li><a href="#${slug(s[0])}">${s[0].replace(/^\d+\.\s*/,'')}</a></li>`).join('')}</ol></aside>
+      <article class="lg-body">
+        <div class="lg-summary"><h2><i class="fa fa-info-circle"></i> The short version</h2><ul>${summary.map(x=>`<li>${x}</li>`).join('')}</ul><p>This summary is for convenience. The full text below is what applies.</p></div>
+        ${secs.map(s=>`<section class="lg-sec" id="${slug(s[0])}"><h2>${s[0]}</h2>${s[1]}</section>`).join('')}
+        <div class="lg-contact"><div><h2>Questions?</h2><p>Get in touch and we’ll reply as soon as we can.</p></div><a class="btn btn-primary" href="contact.html">Contact us ↗</a></div>
+      </article></div>`;
+}
+const legalAfter=()=>{ $('#lgPrint')&&($('#lgPrint').onclick=()=>print());
+  const links=$$('.lg-toc a'), secs=links.map(a=>$(a.getAttribute('href'))).filter(Boolean);
+  if(!('IntersectionObserver' in window)||!secs.length) return;
+  const io=new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting) links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+e.target.id)); }),{rootMargin:'-20% 0px -70% 0px'});
+  secs.forEach(s=>io.observe(s)); };
+
+P.terms=()=>{document.title='Terms of Service | Allura Events'; return legal('terms','Terms of Service',
+  'The rules for using Allura Events, whether you’re looking for events, planning trade show visits or listing your own events.',
+  ['Allura Events helps you find events and trade shows. Organisers run the events, not us.',
+   'Trade show details come from public sources. Always confirm dates and venues with the organiser before you travel or book.',
+   'Be honest in what you post and don’t misuse the site.',
+   'Paid plans renew until you cancel. Payments are not switched on yet, so nothing is charged today.',
+   'You can stop using the site and delete your data at any time.'],[
+  ['1. About these terms',`<p>These Terms of Service (“Terms”) apply to the Allura Events website and related services (the “Service”), operated by Allura Events (“we”, “us”, “our”). By using the Service you agree to these Terms. If you don’t agree, please don’t use the Service.</p><p>Our <a href="privacy.html">Privacy Policy</a> and <a href="cookies.html">Cookie Policy</a> explain how we handle personal data and browser storage, and form part of these Terms.</p>`],
+  ['2. Who can use the Service',`<p>You must be at least 16 years old, or the age of digital consent where you live, to create an account. If you use the Service for a company or organisation, you confirm you’re allowed to accept these Terms on its behalf.</p>`],
+  ['3. Your account',`<p>Some features, such as My calendar, saved events, alerts and eventsPro, need you to sign in. Give accurate details and keep your sign-in secure. You are responsible for activity on your account.</p><p>At the moment account information is stored in your own browser. If you clear your browser data or switch device, your account details, saved events and calendar may not carry over.</p>`],
+  ['4. Events and organisers',`<p>Events on Allura Events are run by independent organisers. The organiser, not Allura Events, is responsible for the event itself, its content, safety, accessibility, any changes or cancellations, and refunds.</p><p>Event times, prices and line-ups can change. Check the details with the organiser before you go.</p>`],
+  ['5. Trade show listings',`<p>Our trade show list is gathered automatically from public sources, including EventsEye, AUMA, AllEvents, Luma, Trade.gov and bvents, and from organiser calendars. We merge duplicates and refresh the list regularly, but we don’t verify every listing and can’t guarantee it is complete, current or correct.</p><p>Before you book travel, a stand or tickets, confirm the dates, venue and entry requirements on the organiser’s official website. Trade show names and logos belong to their owners. A listing doesn’t mean the show endorses us or we endorse it.</p>`],
+  ['6. My calendar, saved events and alerts',`<p>My calendar lets you keep trade shows, saved events and your own plans in one place and export them as a calendar file. These tools are for your personal planning. We aren’t responsible for missed events, double bookings or changes the organiser makes after you add an event.</p>`],
+  ['7. Tickets',`<p>Where a ticket option is shown, the organiser sets the price, availability and refund policy. A platform fee may be added and will be shown before you pay. Ticket checkout on the Service is currently a demonstration: no payment is taken and no ticket is issued.</p>`],
+  ['8. eventsPro and paid plans',`<p>eventsPro and the Organiser plan give extra features, such as unlimited trade show details, full-year calendar access, alerts, compare and export. Prices and what each plan includes are shown on the <a href="pro.html">eventsPro page</a>.</p><ul><li><b>Free trial.</b> New subscribers may get a 7-day free trial. Cancel before it ends and you won’t be charged.</li><li><b>Renewal.</b> Paid plans renew automatically each month or year until you cancel.</li><li><b>Cancelling.</b> You can cancel at any time from the eventsPro page. You keep access until the end of the period you’ve paid for.</li><li><b>Price changes.</b> We’ll tell you before a price change applies to your plan.</li><li><b>Refunds.</b> Payments are non-refundable except where the law says otherwise.</li></ul><p><b>Current status:</b> payments are not connected yet. Starting a plan or trial today unlocks features in your browser only and nothing is charged.</p>`],
+  ['9. Listing and promoting events',`<p>If you create, list or promote an event, you confirm that you have the right to do so, that the details are accurate, and that the event complies with the law. You’re responsible for your event and for dealing with your attendees.</p><p>You keep ownership of what you upload. You give us a non-exclusive, worldwide, royalty-free licence to host, display and promote it on the Service and in our marketing for as long as it’s listed. Paid placements, such as front-page boosts and sponsored pins, are labelled as sponsored.</p>`],
+  ['10. Acceptable use',`<p>You must not:</p><ul><li>post false, misleading, unlawful, hateful or infringing content, or fake events or reviews;</li><li>sell or promote tickets you aren’t authorised to sell;</li><li>harass, spam or defraud other users;</li><li>scrape or copy the Service or its data in bulk, or reuse it commercially, without our written permission;</li><li>try to break, overload or get around the security or usage limits of the Service.</li></ul><p>We may remove content or suspend access if these rules are broken.</p>`],
+  ['11. Our content and third-party links',`<p>The Allura Events name, logo, design and software belong to us or our licensors. You may use the Service for your own personal or internal business use.</p><p>The Service links to other websites, such as organiser sites, maps and ticket sellers. We don’t control them and aren’t responsible for their content or practices.</p>`],
+  ['12. Disclaimers',`<p>The Service is provided “as is” and “as available”. We work to keep it accurate and running, but we don’t promise that it will be error-free, uninterrupted, or that any event will take place as listed.</p>`],
+  ['13. Limitation of liability',`<p>To the extent the law allows, we are not liable for indirect or consequential losses, or for loss of profit, business, data or opportunity, arising from your use of the Service. Our total liability to you is limited to the greater of the amount you paid us in the 12 months before the claim or US$100.</p><p>Nothing in these Terms limits liability that cannot be limited by law, or takes away rights you have as a consumer.</p>`],
+  ['14. Ending your use',`<p>You can stop using the Service at any time and delete your data as described in the <a href="privacy.html">Privacy Policy</a>. We may suspend or end access if you seriously or repeatedly break these Terms.</p>`],
+  ['15. Changes to these terms',`<p>We may update these Terms as the Service changes. We’ll change the “last updated” date above and, for important changes, tell you on the site. If you keep using the Service after a change, the updated Terms apply.</p>`],
+  ['16. Governing law',`<p>These Terms are governed by the laws of the place where Allura Events is established, without affecting any mandatory consumer protection laws where you live. Disputes will be handled by the courts of that place, unless the law gives you the right to bring a claim where you live.</p>`],
+  ['17. Contact',`<p>Questions about these Terms? Reach us through the <a href="contact.html">Contact page</a>.</p>`]
+])};
+P.terms.after=legalAfter;
+
+P.privacy=()=>{document.title='Privacy Policy | Allura Events'; return legal('privacy','Privacy Policy',
+  'What information Allura Events uses, where it’s kept, and the choices you have.',
+  ['Your account, saved events, My calendar, alerts and plan are stored in your own browser, not on our servers.',
+   'We don’t sell your personal data, and we don’t use advertising or analytics trackers.',
+   'Some page parts, such as fonts, icons and photos, load from other providers who can see your IP address.',
+   'You can delete everything at any time by signing out and clearing this site’s data in your browser.'],[
+  ['1. Who we are',`<p>Allura Events (“we”, “us”) runs this website. This policy explains how we handle personal data when you use it. For questions or requests, use the <a href="contact.html">Contact page</a>.</p>`],
+  ['2. Information we use',`<ul><li><b>Account details:</b> the name and email address you enter when you sign in.</li><li><b>Your activity and preferences:</b> your chosen city, saved and interested events, events you create, trade shows you add to My calendar, your own calendar plans and settings, alerts, compared shows and your eventsPro plan status.</li><li><b>Messages and forms:</b> what you type into forms such as Contact, Careers, Create event or newsletter sign-up.</li><li><b>Technical data:</b> like every website, the services that deliver our pages receive your IP address, browser type and the pages requested.</li></ul><p>We don’t ask for, and you shouldn’t enter, sensitive information such as health data or government ID numbers.</p>`],
+  ['3. Where your information is kept',`<p>Today, Allura Events has no user database. Your account details, saved items, calendar, alerts and plan are stored in your browser’s local storage on your device. They are not sent to us, and they aren’t shared between your devices.</p><p>Form messages (Contact, Careers, newsletter) are not sent anywhere yet: you’ll see a confirmation, but we don’t receive the message. To reach us, use the details on the Contact page.</p><p>Payments are not connected. eventsPro checkout and ticket checkout are demonstrations and don’t collect card details.</p>`],
+  ['4. How we use it',`<ul><li>to show events and trade shows for your city and interests;</li><li>to run features you choose, such as My calendar, saved events, alerts, compare and export;</li><li>to remember your settings between visits;</li><li>to keep the Service working and secure.</li></ul><p>Because this information stays on your device, this processing happens in your browser. Where data protection law applies, our legal basis is that it’s needed to provide the features you ask for, or our legitimate interest in running a working and secure website.</p>`],
+  ['5. Services that load parts of our pages',`<p>Some parts of our pages come from other providers. When your browser loads them, those providers receive your IP address and basic browser information under their own privacy policies:</p><ul><li><b>GitHub Pages</b> hosts the website and may keep server logs.</li><li><b>Google Fonts</b> provides the typeface.</li><li><b>cdnjs (Cloudflare)</b> provides icons.</li><li><b>Unsplash</b> provides placeholder photos.</li></ul><p>Links to organiser websites, OpenStreetMap, Google Calendar and similar services take you to sites with their own policies.</p>`],
+  ['6. Sharing',`<p>We don’t sell or rent your personal data, and we don’t share it with advertisers. If ticketing or payments are switched on in future, we’d share only what an organiser or payment provider needs to deliver your order, and we’d update this policy first.</p>`],
+  ['7. How long it’s kept',`<p>Information in your browser stays until you sign out, delete it in the app, or clear this site’s data in your browser settings. Signing out removes your sign-in but keeps your calendar in that browser, so it’s there if you sign in again with the same email.</p>`],
+  ['8. Your rights and choices',`<p>Depending on where you live, you may have the right to access, correct, delete or export your personal data, and to object to or restrict how it’s used. Because your data is stored on your device, you can do most of this yourself:</p><ul><li><b>See or change it:</b> use Account settings, My calendar and your saved events.</li><li><b>Export it:</b> use “Export .ics” on My calendar.</li><li><b>Delete it:</b> remove items in the app, sign out, or clear this site’s data in your browser.</li></ul><p>For anything else, or to complain, contact us. You can also contact your local data protection authority.</p>`],
+  ['9. Children',`<p>The Service is not aimed at children under 16, and we don’t knowingly collect their personal data.</p>`],
+  ['10. Security',`<p>The site is served over HTTPS. Data in your browser’s local storage can be read by anyone with access to your device and browser profile, so don’t sign in on shared computers you don’t trust, and sign out when you’re done.</p>`],
+  ['11. International transfers',`<p>The services that host and deliver our pages may process technical data in other countries, including the United States, under their own safeguards.</p>`],
+  ['12. Changes to this policy',`<p>We’ll update this policy when the Service changes, for example if we add accounts stored on our servers, payments or analytics. We’ll change the “last updated” date and, for important changes, tell you on the site before they apply.</p>`]
+])};
+P.privacy.after=legalAfter;
+
+P.cookies=()=>{document.title='Cookie Policy | Allura Events'; return legal('cookies','Cookie Policy',
+  'How Allura Events uses cookies and browser storage. Spoiler: only what’s needed to make the site work.',
+  ['We don’t use advertising or analytics cookies.',
+   'We use your browser’s local storage to remember your sign-in, city, saved events, calendar and settings.',
+   'Because it’s all needed for features you choose, there’s no cookie banner to accept.',
+   'You can clear it at any time in your browser settings.'],[
+  ['1. Cookies and similar technologies',`<p>Cookies are small text files that websites save in your browser. Local storage is a similar feature that lets a site keep information on your device. This policy covers both.</p>`],
+  ['2. What we use',`<p>Allura Events does not set its own cookies. We use local storage on your device for these purposes, all of which are needed for features you use:</p>
+    <div class="lg-table-wrap"><table class="lg-table"><thead><tr><th>Name</th><th>What it does</th><th>How long</th></tr></thead><tbody>
+    <tr><td><code>ae_user</code></td><td>Keeps you signed in (your name and email)</td><td>Until you sign out</td></tr>
+    <tr><td><code>ae_city</code></td><td>Remembers the city you picked</td><td>Until you clear it</td></tr>
+    <tr><td><code>ae_saved</code></td><td>Events you’ve saved or marked as interested</td><td>Until you clear it</td></tr>
+    <tr><td><code>ae_mycal_…</code></td><td>Your My calendar: added trade shows, plans and settings, one per account email</td><td>Until you clear it</td></tr>
+    <tr><td><code>ae_created</code>, <code>ae_tickets</code>, <code>ae_inbox</code></td><td>Events you created, demo tickets and your inbox messages</td><td>Until you clear it</td></tr>
+    <tr><td><code>ae_comments_…</code>, <code>ae_reacts_…</code></td><td>Comments and reactions you leave on event pages</td><td>Until you clear it</td></tr>    <tr><td>eventsPro keys (<code>ae_pro</code>, alerts, compare, boosts, usage counts)</td><td>Your plan, alerts, shows you’re comparing, promotions and free-plan limits</td><td>Until you clear it</td></tr>
+    </tbody></table></div>`],
+  ['3. Cookies from other services',`<p>Some parts of our pages load from other providers: Google Fonts (typeface), cdnjs by Cloudflare (icons), Unsplash (photos) and GitHub Pages (hosting). These providers may receive your IP address and may use their own cookies or similar technology for security and performance. See the <a href="privacy.html">Privacy Policy</a> for more.</p>`],
+  ['4. Analytics and advertising',`<p>We don’t use analytics, advertising or social media tracking cookies. If we add any, we’ll update this policy and ask for your consent first where the law requires it.</p>`],
+  ['5. How to control or delete it',`<p>You can delete this site’s stored data at any time:</p><ul><li><b>Chrome / Edge:</b> click the icon to the left of the address bar, then Site settings → Delete data.</li><li><b>Safari:</b> Settings → Privacy → Manage Website Data, then remove this site.</li><li><b>Firefox:</b> click the padlock in the address bar, then Clear cookies and site data.</li></ul><p>Deleting it signs you out and removes your saved events, calendar and settings in that browser.</p>`],
+  ['6. Changes',`<p>We’ll update this policy if the way we use cookies or storage changes, and change the “last updated” date above.</p>`]
+])};
+P.cookies.after=legalAfter;
 P.careers=()=>hero('Join Us','Help millions of people discover experiences they love. We\'re a remote-friendly team that ships fast.')+`<div class="wrap" style="padding-top:40px;padding-bottom:70px"><div class="jobs">${[['Senior Frontend Engineer','Engineering · Remote'],['Product Designer','Design · Remote'],['Growth Marketing Manager','Marketing · New York'],['Partnerships Lead','Sales · London'],['Customer Success Associate','Support · Remote']].map(j=>`<div class="job"><div><b>${j[0]}</b><span>${j[1]}</span></div><button class="btn btn-outline" data-apply="${j[0]}">Apply</button></div>`).join('')}</div></div>`;
 P.careers.after=()=>$$('[data-apply]').forEach(b=>b.onclick=()=>{const m=modal(`<div class="modal-h">Apply: ${b.dataset.apply}</div><div class="modal-b"><form id="apF"><div class="field"><label>Name</label><input required></div><div class="field"><label>Email</label><input type="email" required></div><div class="field"><label>Portfolio / LinkedIn URL</label><input></div><button class="btn btn-primary btn-block">Submit application</button></form></div>`);$('#apF',m).onsubmit=e=>{e.preventDefault();closeModal();toast('Application submitted!')}});
 
@@ -768,16 +1021,20 @@ P.info=()=>{const k=qs.get('p');const d=INFO[k]||INFO['blog'];document.title=d[0
   <section class="sec" style="padding-bottom:70px"><div class="cta-band"><h2>${d[0]}</h2><p>${d[1]}</p><a class="btn btn-white btn-lg" href="${d[4]}">${d[3]}</a></div></section></div>`};
 
 /* expose shared helpers for page modules (tradeshows.js) */
-window.AEUI = { $, $$, esc, fmtN, modal, closeModal, toast, store, qs, EXT, loadTradeshows, tsDetail, tsName, tsRow, tsLive, isLive,
+window.AEUI = { $, $$, esc, fmtN, modal, closeModal, toast, store, qs, EXT, loadTradeshows, tsDetail, tsOne, tsFile, tsImg, tsName, tsRow, tsLive, isLive, tsShownSources, TS_HIDDEN_SRC,
   requireAuth, authModal, user, L, grid, card, cover, fmtDate, currentCity, cityOf, renderHeader };
 
 /* ---------- boot ---------- */
 function boot(){
-  const page=document.body.dataset.page; const fn=P[page]||(window.AE_PAGES||{})[page];
+  let page=document.body.dataset.page;
+  if(page==='event'&&/^ts-\d+$/.test(qs.get('id')||'')) page='tsevent';   // event.html?id=ts-<id>: a trade show's own page (tradeshows.js)
+  const fn=P[page]||(window.AE_PAGES||{})[page];
   if(!['promote','ticketing'].includes(page)) renderHeader(); else $('#hdr')?.remove();
   const app=$('#app'); if(fn) app.innerHTML=fn();
   fn&&fn.after&&fn.after();
   renderFooter();
 }
-document.readyState==='loading'?document.addEventListener('DOMContentLoaded',boot):boot();
+// wait for the current city's real events (live-events.js caps this at 3 s) before rendering
+const start=()=>Promise.resolve(window.AE_READY).catch(()=>{}).then(boot);
+document.readyState==='loading'?document.addEventListener('DOMContentLoaded',start):start();
 })();
