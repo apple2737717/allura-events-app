@@ -64,7 +64,7 @@ body[data-page="home"],body[data-page="locations"]{padding-top:0}
 .hdr-nav{justify-self:center}
 .hdr .wrap{display:grid;grid-template-columns:auto 1fr auto;gap:28px;max-width:none;padding:0 var(--gutter);align-items:center}
 .hdr-left{display:flex;align-items:center;gap:18px;min-width:0}
-.hdr .logo img{height:34px;width:auto;display:block}
+.hdr .logo img{height:34px;width:auto;max-width:100%;display:block;object-fit:contain;object-position:left center}   /* a squeezed header keeps the logo's shape */
 .hdr-nav{display:flex;gap:22px;font-size:15px;letter-spacing:-.005em}
 .hdr-nav a,.hdr-cta,.ftr-nav a{position:relative;opacity:.92}
 .hdr-nav a::after,.hdr-cta::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:1px;background:currentColor;transform:scaleX(0);transform-origin:right;transition:transform .5s var(--ease)}
@@ -434,6 +434,7 @@ body[data-page="promote"],body[data-page="ticketing"]{padding-top:0}
 /* ---------- trade shows ---------- */
 .ts-hero{background:#171717;padding:clamp(90px,14vh,150px) 0 clamp(40px,6vh,64px);position:relative}
 .ts-hero::before{content:"";position:absolute;inset:0;background:url(media/slide-skyline.webp) center/cover;opacity:.45}
+@media (max-width:900px){.ts-hero::before{background-image:url(media/slide-skyline-m.webp)}}   /* 66 KB phone copy (tradeshows.html preloads the matching one) */
 .ts-hero::after{background:linear-gradient(90deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.7) 45%,rgba(0,0,0,.25) 100%);width:auto;height:auto;inset:0;border-radius:0;right:0;top:0}
 .ts-hero .wrap{position:relative;z-index:2}
 /* heading block: eyebrow, title, one-line pitch and a quiet sources line, all on one left edge; the CTA sits underneath */
@@ -472,7 +473,7 @@ body[data-page="promote"],body[data-page="ticketing"]{padding-top:0}
 .tc-meta div{display:flex;gap:8px;min-width:0}
 .tc-meta i{flex:none;width:14px;text-align:center;margin-top:2px;color:var(--accent)}
 .tc-meta span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tc-meta em{font-style:normal;color:var(--muted-2,var(--muted))}
+.tc-meta em{font-style:normal;color:var(--muted)}   /* --muted-2 was below the 4.5:1 contrast minimum */
 .ts-card .ts-tags{margin-top:0}
 .tc-foot{display:flex;gap:8px;margin-top:auto;padding-top:4px}
 .tc-foot .ts-cal{height:36px;font-size:13px}

@@ -163,7 +163,13 @@ function tsArt(title, topic, id, image){
   return {title, pal:P[id%P.length], emo:(IND_EMO.find(([re])=>re.test(topic||''))||[0,'🏢'])[1], image:image||null};
 }
 /* the show's image over its artwork: if the picture fails to load, the artwork underneath shows instead */
-const tsImgTag = (src, eager) => `<img class="ts-cov-img" src="${U().esc(src)}" alt="" ${eager?'fetchpriority="high"':'loading="lazy"'} referrerpolicy="no-referrer" onerror="this.remove()">`;
+/* pictures come from organisers' own sites, some of them huge (one is 7500×3765 px, 10 MB): wsrv.nl serves a WebP copy at
+   the size shown. AllEvents and Luma pictures are already small. If the copy fails the original is tried once; if that
+   fails too the picture is removed and the artwork underneath shows. */
+const tsSmall = (src, w) => /^https?:\/\//.test(src||'') && !/^https:\/\/(cdn-ip\.allevents\.in|images\.lumacdn\.com|wsrv\.nl)\//.test(src)
+  ? `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=${w}&output=webp&q=75&we` : src;
+const tsImgTag = (src, eager) => { const {esc}=U(), small=tsSmall(src, eager?1200:640);
+  return `<img class="ts-cov-img" src="${esc(small)}"${small!==src?` data-orig="${esc(src)}"`:''} alt="" ${eager?'fetchpriority="high"':'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onerror="if(this.dataset.orig){this.src=this.dataset.orig;this.removeAttribute('data-orig')}else this.remove()">`; };
 function tsCoverHtml(a, big){
   const html=U().cover({...a,image:null},big);
   return a.image ? html.replace(/<\/div>\s*$/, tsImgTag(a.image,big)+'</div>') : html;
@@ -319,13 +325,13 @@ PAGES.tradeshows = () => `
       <div class="ts-search"><i class="fa fa-search"></i><input id="fQ" placeholder="Search shows, cities, industries, organisers…"></div>
       <div class="ts-tools"><a class="pill ts-mycal" href="calendar.html"><i class="fa fa-calendar"></i> My calendar</a></div>
       <div class="ts-filters">
-      <select id="fCountry"><option value="">All countries</option></select>
-      <select id="fCity"><option value="">All cities</option></select>
-      <select id="fInd"><option value="">All industries</option></select>
+      <select id="fCountry" aria-label="Country"><option value="">All countries</option></select>
+      <select id="fCity" aria-label="City"><option value="">All cities</option></select>
+      <select id="fInd" aria-label="Industry"><option value="">All industries</option></select>
       <select id="fWhen" aria-label="When"><option value="">Any date</option><option value="today">Today</option><option value="tomorrow">Tomorrow</option><option value="weekend">This weekend</option><option value="week">Next 7 days</option><option value="30">Next 30 days</option><option value="custom">Pick dates…</option><optgroup label="Month" id="fWhenMonths"></optgroup></select>
       <span class="ts-range" id="tsRange" hidden><input type="date" id="fFrom" aria-label="From date"><span>to</span><input type="date" id="fTo" aria-label="To date"></span>
       <select id="fDur" aria-label="Duration"><option value="">Any length</option><option value="1">1 day</option><option value="2-3">2–3 days</option><option value="4-7">4–7 days</option><option value="8up">8+ days</option><option value="30up">30+ days</option><option value="60up">60+ days</option><option value="multi">Separate dates</option></select>
-      <select id="fSrc"><option value="">All sources</option><option value="eventseye">EventsEye</option><option value="auma">AUMA</option><option value="tsnn">TSNN</option><option value="tradegov">Trade.gov</option><option value="bvents">bvents</option></select>
+      <select id="fSrc" aria-label="Source"><option value="">All sources</option><option value="eventseye">EventsEye</option><option value="auma">AUMA</option><option value="tsnn">TSNN</option><option value="tradegov">Trade.gov</option><option value="bvents">bvents</option></select>
       </div>
     </div>
     <div class="ts-summary"><b id="tsCount"></b><button class="link-btn" id="tsClear" style="margin:0">Clear filters</button>
@@ -348,19 +354,26 @@ PAGES.tradeshows.after = async () => {
   let redraw=0;
   const onPart=part=>{ if(!PARTIAL) return; ALL=keepPics(part.events); PARTIAL=part.count||PARTIAL;
     if(!redraw) redraw=setTimeout(()=>{ redraw=0; if(!PARTIAL) return; const y=scrollY; draw(); scrollTo(0,y); },400); };
-  const fullP=Promise.all([U().loadTradeshows(onPart), fetch('data/scan-status.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>null)]);
+  const loadAll=()=>Promise.all([U().loadTradeshows(onPart), fetch('data/scan-status.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>null)]);
   const ctrls=()=>[$('#fQ'),...$$('.ts-filters select'),...$$('#tsRange input')];
+  // let the browser paint (and take input) between the big steps below, so none of them holds the page for long
+  const breathe=()=>new Promise(r=>setTimeout(r,0));
   if(!Object.values(F).some(Boolean)){
     const first=await U().loadTradeshowsFirst();
     if(first&&first.events.length){ ALL=first.events; PARTIAL=first.count;
       ctrls().forEach(c=>c.disabled=true); $('#fQ').placeholder='Loading search…'; $('.ts-filters').classList.add('ts-loading');
       draw(); }
+    // the first cards paint before the full list starts: reading its 17 pieces is ~0.5 s of work that would hold back
+    // the page's first paint (the timeout covers a background tab, where frames don't run)
+    await new Promise(r=>{ const t=setTimeout(r,300); requestAnimationFrame(()=>setTimeout(()=>{ clearTimeout(t); r(); },0)); });
   }
   try{
-    const [d,s]=await fullP;
+    const [d,s]=await loadAll();
     ALL=keepPics(d.events); STATUS=s;   // keep the pictures the first-page file brought
   }catch(e){ PARTIAL=0; $('#tsBody').innerHTML='<div class="empty"><i class="fa fa-exclamation-circle"></i>No trade show data yet. Run <code>node scan.mjs</code> in tradeshow-scanner.</div>'; return; }
-  PARTIAL=0; ctrls().forEach(c=>c.disabled=false); $('#fQ').placeholder='Search shows, cities, industries, organisers…'; $('.ts-filters').classList.remove('ts-loading');
+  PARTIAL=0;
+  { const y=scrollY; draw(); scrollTo(0,y); }   // the full list on screen first; the filter menus are built a moment later
+  await breathe();
 
   // filter menus with their counts (run again when a newer list replaces the saved one)
   const fillFilters=()=>{
@@ -375,6 +388,7 @@ PAGES.tradeshows.after = async () => {
     $('#fCity').value=F.city; $('#fCountry').value=F.country; $('#fInd').value=F.industry;
   };
   fillFilters();
+  ctrls().forEach(c=>c.disabled=false); $('#fQ').placeholder='Search shows, cities, industries, organisers…'; $('.ts-filters').classList.remove('ts-loading');
 
   const bind=(id,k)=>{const el=$(id);el.value=F[k];el.oninput=el.onchange=()=>{F[k]=el.value;SHOWN=PER;draw()}};
   bind('#fQ','q');bind('#fCountry','country');bind('#fCity','city');bind('#fInd','industry');bind('#fSrc','source');
@@ -400,7 +414,8 @@ PAGES.tradeshows.after = async () => {
   // the page opened on this browser's saved list and a newer one has just downloaded: swap it in where the reader is
   document.addEventListener('ae:tradeshows',ev=>{ if(!document.getElementById('tsBody')) return;
     ALL=keepPics(ev.detail.events); fillFilters(); syncWhen(); const y=scrollY; draw(); scrollTo(0,y); });
-  { const y=scrollY; draw(); scrollTo(0,y); }   // swap in the full list without moving the reader
+  await breathe();
+  { const y=scrollY; draw(); scrollTo(0,y); }   // again with the menus set (a stale ?month= from the address is cleared)
 };
 /* =====================================================================
    A trade show's own page — event.html?id=ts-<id> (app.js routes it here).
@@ -444,7 +459,7 @@ PAGES.tsevent.after = async () => {
 
   /* same look as the Spotlight / event page: banner (the show's image, else generated artwork), sticky bar, pill actions, side cards */
   const art=tsArt(name,e.industries||e.name,e.id,e.image), pal=art.pal, emo=art.emo;
-  const imgBg=e.image?`url('${esc(e.image).replace(/'/g,'%27')}') center/cover`:'';
+  const imgBg=e.image?`url('${esc(tsSmall(e.image,400)).replace(/'/g,'%27')}') center/cover`:'';   // blurred backdrop: a small copy is plenty
   const hostName=e.organizer||'';
   const tsWhere=e.venue&&e.venue!=='Online'?[e.venue,e.address||pl].filter(Boolean).join(', '):(e.address||pl||e.venue||'To be announced');
   const sNote=scheduleNote(e,days), sLong=!!(e.dates&&e.dates.length||e.schedule);

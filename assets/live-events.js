@@ -1,6 +1,6 @@
 /* Real events from allevents.in and luma.com, collected weekly by tradeshow-scanner (sources "allevents-all"
-   and "luma-all"). Loads data/events/city/{slug}.json and data/events-luma/city/{slug}.json for the current city before the page renders (app.js waits on
-   AE_READY for up to 3 s) and exposes them as AE.LIVE[slug] in the same shape as the demo events.
+   and "luma-all"). Loads data/events/city/{slug}.json and data/events-luma/city/{slug}.json for the current city (AE_READY
+   resolves when they are in) and exposes them as AE.LIVE[slug] in the same shape as the demo events.
    Ended events are already removed by the scanner; isLive() in app.js hides anything that ends in between. */
 (function () {
   const AE = window.AE = window.AE || {};
@@ -47,7 +47,8 @@
     if (AE.LIVE[s]) return Promise.resolve(AE.LIVE[s]);
     // one file per source; a city may have either, both or neither. The scanner already left out
     // Luma events that AllEvents also lists, so the two lists are simply merged in date order.
-    const load = (dir, src) => fetch('data/' + dir + '/city/' + encodeURIComponent(s) + '.json', { cache: 'no-cache' })
+    // low priority: the hero (numbers, photo) comes first; these files are large (~600 KB for New York)
+    const load = (dir, src) => fetch('data/' + dir + '/city/' + encodeURIComponent(s) + '.json', { cache: 'no-cache', priority: 'low' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d || !Array.isArray(d.events)) return [];
@@ -58,6 +59,6 @@
     return Promise.all([load('events', 'ae'), load('events-luma', 'lu')])
       .then(([a, b]) => (AE.LIVE[s] = a.concat(b).sort((p, q) => (p.sort < q.sort ? -1 : p.sort > q.sort ? 1 : 0))));
   };
-  const timeout = new Promise((r) => setTimeout(r, 3000));
-  window.AE_READY = Promise.race([AE.loadLiveCity(slug), timeout]);
+  // the page no longer waits for these: it renders at once and the home "What's on" fills in when they arrive (AE_READY)
+  window.AE_READY = AE.loadLiveCity(slug);
 })();

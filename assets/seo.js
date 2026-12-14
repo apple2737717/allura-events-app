@@ -122,12 +122,15 @@ if(page==='home'){
     const e=(AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
     if(e) ld({'@context':'https://schema.org',...eventLd(e,canonical)});
   }else if(page==='tradeshows' && window.AEUI && window.AEUI.loadTradeshows){
-    window.AEUI.loadTradeshows().then(d=>{
+    /* wait until the page has loaded: the page starts the full 17-piece list itself after its first paint, and this then
+       shares it. Asking for it straight away (as this did) put ~0.5–1.5 s of work ahead of the page's first paint. */
+    const go=()=>window.AEUI.loadTradeshows().then(d=>{
       const today=new Date().toISOString().slice(0,10);
       const list=d.events.filter(t=>!t.past&&t.start&&t.precision!=='month'&&t.start>=today).sort((a,b)=>a.start<b.start?-1:1).slice(0,20);
       if(list.length) ld({'@context':'https://schema.org','@type':'ItemList',name:'Upcoming trade shows and expos',
         itemListElement:list.map((t,i)=>({'@type':'ListItem',position:i+1,item:showLd(t)}))});
     }).catch(()=>{});
+    document.readyState==='complete'?setTimeout(go,1000):addEventListener('load',()=>setTimeout(go,1000),{once:true});
   }
 }
 }

@@ -150,7 +150,9 @@ function tsDownload(f,today,onGrow){
     }).then(a=>{
       parts[k]=a.map(x=>tsDecode(x,today));
       let n=ready; while(n<parts.length&&parts[n]) n++;
-      if(n>ready){ ready=n; if(onGrow&&n<parts.length) onGrow(parts.slice(0,n).flat().filter(tsLive),n); }
+      // the page hears the list grow once, when its first piece is in (5000 shows: far past the first screen). Telling it
+      // after every piece meant copying the whole list so far each time, work that grew with every piece.
+      if(n>ready){ const first=!ready; ready=n; if(onGrow&&first&&n<parts.length) onGrow(parts.slice(0,n).flat().filter(tsLive),n); }
     }); })).then(()=>parts.flat());
 }
 function loadTradeshows(onPart){
@@ -292,7 +294,7 @@ function renderHeader(){
   /* desktop: logo | nav | city, search, account, eventsPro, Create event
      tablet/phone (<=980px): logo | eventsPro, account, menu button — nav, search, city and Create event move into the drawer */
   h.innerHTML = `<div class="wrap">
-    <div class="hdr-left"><a class="logo" href="${L.home}" aria-label="Allura Events home"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="119"></a></div>
+    <div class="hdr-left"><a class="logo" href="${L.home}" aria-label="Allura Events home"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="118"></a></div>
     <nav class="hdr-nav" id="hdrNav" aria-label="Main">${nav.map(n=>`<a href="${n[1]}" class="${n[2]?'active':''}" ${n[2]?'aria-current="page"':''}>${n[0]}</a>`).join('')}</nav>
     <div class="hdr-right">
       <button class="city-btn" id="cityBtn"><i class="fa fa-map-marker"></i> <span class="cn">${esc(c.name)}</span> <i class="fa fa-angle-down"></i></button>
@@ -378,7 +380,7 @@ function renderFooter(){
      No second logo row, no repeat of the header's Create button, no giant wordmark. Every link from the old
      footer is still here: tools sit with the organiser links, company pages get their own column. */
   f.innerHTML=`<div class="wrap ftr-in">
-    <div class="ftr-brand"><a href="${L.home}"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="119"></a>
+    <div class="ftr-brand"><a href="${L.home}"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="118"></a>
       <p class="tag">Concerts, festivals and trade shows, from your neighbourhood to the world’s biggest convention halls.</p></div>
     <nav class="ftr-cols" aria-label="Footer">
       <div><h3>Discover</h3><ul>${li('Events for You',L.foryou)+li('Trade Shows & Expos','tradeshows.html')+li('Virtual Events','online.html')+li('My Calendar','calendar.html')+li('Get Event Updates','subscribe.html')}</ul></div>
@@ -505,6 +507,9 @@ function whatsOn(home){
   const norm=x=>String(x||'').toLowerCase();
   const run=()=>{
     const t=norm(S.term), c=S.city;
+    // the city's real events are still downloading (live-events.js): say so, rather than flash the demo events
+    if(window.AE_READY&&!(AE.LIVE||{})[c.slug]&&c.slug===home.slug){
+      $('#sceneGrid').innerHTML='<div class="empty"><i class="fa fa-spinner fa-spin"></i>Loading events…</div>'; $('#woCount').textContent=''; return; }
     let l=cityList(c);
     if(S.cat!=='all') l=l.filter(e=>AE.matchCat(e,S.cat));
     if(t) l=l.filter(e=>[e.title,e.venue,e.host,AE.CAT_DEFS[e.cat]?.name].some(v=>norm(v).includes(t)));
@@ -525,6 +530,7 @@ function whatsOn(home){
     more.href='tradeshows.html?'+q; more.textContent=S.term?`See trade shows for “${S.term}” in ${c.name} ↗`:`See trade shows in ${c.name} ↗`;
   };
   run();
+  if(window.AE_READY) Promise.resolve(window.AE_READY).catch(()=>{}).then(run);   // again once the real events are in
   $$('#woCats [data-cat]').forEach(b=>b.onclick=()=>{S.cat=b.dataset.cat;run()});
   const search=(st,scroll=true)=>{Object.assign(S,st);run();scroll&&$('#whatsOn').scrollIntoView({behavior:'smooth',block:'start'})};
   search.sync=()=>{}; search.state=S;
@@ -587,17 +593,14 @@ P.home.after=()=>{
   const later=()=>sl.forEach(s=>{if(s.dataset.bg){s.style.backgroundImage=`url(${s.dataset.bg})`;delete s.dataset.bg}});
   if(document.readyState==='complete') setTimeout(later,1500); else addEventListener('load',()=>setTimeout(later,1500),{once:true});
   dots.forEach((d,k)=>d.onclick=()=>{later();go(k)}); go(0);
-  // hero numbers count up once the scan data arrives
-  const countUp=(el,n)=>{
-    if(!n||matchMedia('(prefers-reduced-motion: reduce)').matches){el.textContent=fmtN(n);return}
-    const t0=performance.now(),dur=1400,tick=t=>{const p=Math.min(1,(t-t0)/dur);el.textContent=fmtN(Math.round(n*(1-Math.pow(1-p,4))));if(p<1)requestAnimationFrame(tick)};
-    requestAnimationFrame(tick);
-    setTimeout(()=>{el.textContent=fmtN(n)},dur+60); // frames don't run while the page is occluded: always land on the real number
-  };
+  // hero numbers: written straight in. (They used to count up over 1.4 s; the trade show number is the page's largest
+  // text, so the browser counted its load as finished only when the count stopped.)
+  const countUp=(el,n)=>{ el.textContent=fmtN(n); };
   // upcoming trade shows teaser from the daily scan
   /* data/tradeshows-home.json (~15 KB): the numbers, top countries and cities and the next shows, precomputed by the scanner,
      so the home page doesn't download the full 6 MB list (that held the hero numbers, the page's largest paint, for ~50 s on mobile) */
-  fetch('data/tradeshows-home.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).then(d=>{
+  // index.html preloads this file, so it is usually here already (no cache option: that would skip the preloaded copy)
+  fetch('data/tradeshows-home.json').then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).then(d=>{
     const t=new Date().toISOString().slice(0,10), list=d.next.map(x=>tsDecode(x,t)).filter(e=>tsLive(e)&&e.start>=t).slice(0,6);
     const setN=(id,n)=>{const el=$('#'+id); if(el) countUp(el,n)};
     setN('tsN',d.count); setN('ctyN',d.countries); setN('cityN',d.cities); setN('indN',d.industries);
@@ -905,7 +908,7 @@ P.pricing.after=()=>{
 };
 
 /* ---------- marketing pages ---------- */
-const mkNav=(extra)=>`<header class="mk-nav"><div class="wrap"><a class="logo" href="${L.home}"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="119"></a><nav>${extra}</nav></div></header>`;
+const mkNav=(extra)=>`<header class="mk-nav"><div class="wrap"><a class="logo" href="${L.home}"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="118"></a><nav>${extra}</nav></div></header>`;
 P.promote=()=>mkNav(`<a href="#" data-signin>Sign In</a><a href="${L.create}">Create Events</a><a class="btn btn-primary" href="contact.html" style="height:36px;font-size:13px">Schedule a Free Call</a>`)+
  `<section class="mk-hero"><div class="wrap"><div><h1>Get Your Event Seen by the Right People.</h1><p>We don't just list — we ensure your event reaches the audience most likely to attend.</p>
    <div style="display:flex;gap:14px;align-items:center"><a class="btn btn-dark btn-lg" href="${L.create}" style="border-radius:3px">Boost Visibility</a>${faces(3)}<span style="font-size:12px">10k+ success stories</span></div></div>
@@ -1099,7 +1102,6 @@ function boot(){
   fn&&fn.after&&fn.after();
   renderFooter();
 }
-// wait for the current city's real events (live-events.js caps this at 3 s) before rendering
-const start=()=>Promise.resolve(window.AE_READY).catch(()=>{}).then(boot);
-document.readyState==='loading'?document.addEventListener('DOMContentLoaded',start):start();
+// render at once; the home "What's on" fills in when the city's real events arrive (AE_READY, live-events.js)
+document.readyState==='loading'?document.addEventListener('DOMContentLoaded',boot):boot();
 })();
