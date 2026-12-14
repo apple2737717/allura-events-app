@@ -339,11 +339,18 @@ PAGES.tradeshows.after = async () => {
   if(/^\d+$/.test(qs.get('id')||'')) return location.replace('event.html?id=ts-'+qs.get('id'));   // old tradeshows.html?id= links: straight to the show's page, without loading the full list
   for(const k in F) F[k]=qs.get(k)||'';
   VIEW=U().store.get('tsView','grid')==='list'?'list':'grid';
-  /* lazy loading: the full 28 MB list starts downloading now, but with no filters in the URL the first cards come from
-     data/tradeshows-first.json (~30 KB) at once; search and filters switch on when the full list arrives */
-  const fullP=Promise.all([U().loadTradeshows(), fetch('data/scan-status.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>null)]);
+  // ?src=<listing url>: a "What's on" card. Its show is found in one small lookup file, so it opens without the whole list
+  const src=qs.get('src');
+  if(src){ const id=await U().tsFindBySrc(src); if(id) return location.replace('event.html?id=ts-'+id); U().toast('This event is no longer listed'); }
+  /* loading in steps: the first cards come from data/tradeshows-first.json at once, then the list grows as each piece of
+     5000 shows arrives (data/tradeshows/l-NNN.json, downloaded side by side); search and filters switch on once all are in */
+  const keepPics=list=>{ const pics=new Map(ALL.filter(e=>e.image).map(e=>[e.id,e.image])); if(pics.size) list.forEach(e=>{ if(!e.image&&pics.has(e.id)) e.image=pics.get(e.id); }); return list; };
+  let redraw=0;
+  const onPart=part=>{ if(!PARTIAL) return; ALL=keepPics(part.events); PARTIAL=part.count||PARTIAL;
+    if(!redraw) redraw=setTimeout(()=>{ redraw=0; if(!PARTIAL) return; const y=scrollY; draw(); scrollTo(0,y); },400); };
+  const fullP=Promise.all([U().loadTradeshows(onPart), fetch('data/scan-status.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>null)]);
   const ctrls=()=>[$('#fQ'),...$$('.ts-filters select'),...$$('#tsRange input')];
-  if(!Object.values(F).some(Boolean) && !qs.get('src')){
+  if(!Object.values(F).some(Boolean)){
     const first=await U().loadTradeshowsFirst();
     if(first&&first.events.length){ ALL=first.events; PARTIAL=first.count;
       ctrls().forEach(c=>c.disabled=true); $('#fQ').placeholder='Loading search…'; $('.ts-filters').classList.add('ts-loading');
@@ -351,8 +358,7 @@ PAGES.tradeshows.after = async () => {
   }
   try{
     const [d,s]=await fullP;
-    const pics=new Map(ALL.filter(e=>e.image).map(e=>[e.id,e.image]));   // keep the pictures the first-page file brought
-    ALL=d.events; STATUS=s; if(pics.size) ALL.forEach(e=>{ if(!e.image&&pics.has(e.id)) e.image=pics.get(e.id); });
+    ALL=keepPics(d.events); STATUS=s;   // keep the pictures the first-page file brought
   }catch(e){ PARTIAL=0; $('#tsBody').innerHTML='<div class="empty"><i class="fa fa-exclamation-circle"></i>No trade show data yet. Run <code>node scan.mjs</code> in tradeshow-scanner.</div>'; return; }
   PARTIAL=0; ctrls().forEach(c=>c.disabled=false); $('#fQ').placeholder='Search shows, cities, industries, organisers…'; $('.ts-filters').classList.remove('ts-loading');
 
@@ -386,10 +392,7 @@ PAGES.tradeshows.after = async () => {
   $('#tsClear').onclick=()=>{for(const k in F)F[k]='';['#fQ','#fCountry','#fCity','#fInd','#fSrc','#fDur'].forEach(s=>$(s).value='');syncWhen();draw()};
   $('#tsSub').onclick=subscribeModal;
   document.addEventListener('ae:boosts',draw);
-  const src=qs.get('src');
   { const y=scrollY; draw(); scrollTo(0,y); }   // swap in the full list without moving the reader
-  // ?src=<listing url>: a "What's on" card — go to the page of the show that listing belongs to
-  if(src){ const e=ALL.find(x=>x.sources.some(s=>s.url===src)); if(e) location.replace('event.html?id=ts-'+e.id); else U().toast('This event is no longer listed'); }
 };
 /* =====================================================================
    A trade show's own page — event.html?id=ts-<id> (app.js routes it here).

@@ -1,6 +1,6 @@
 {
-  "lastRun": "2026-12-14T20:13:47.844Z",
-  "finishedAt": "2026-12-14T20:13:48.396Z",
+  "lastRun": "2026-12-14T21:00:04.605Z",
+  "finishedAt": "2026-12-14T21:00:05.201Z",
   "stats": {
     "purged": {
       "cutoff": "2026-12-13",
@@ -21,14 +21,14 @@
     }
   },
   "errors": [],
-  "upcoming": 82877,
-  "exported": 82877,
-  "totalEvents": 82877,
+  "upcoming": 82895,
+  "exported": 82895,
+  "totalEvents": 82895,
   "listingsBySource": {
     "allevents": 51727,
     "auma": 4403,
     "bvents": 2287,
-    "eventseye": 18772,
+    "eventseye": 18790,
     "luma": 8044,
     "tradegov": 18,
     "tsnn": 4931

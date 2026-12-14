@@ -1,3 +1,5 @@
+/* filled Pro elements (navbar pill when signed in / on hover, plan toggle, plan tag): flat brand orange; this was undefined, so the pill went black-on-black */
+:root{--fill:var(--accent)}
 /* ================= eventsPro (loaded after theme.css) ================= */
 .pro-pill{display:inline-flex;align-items:center;gap:1px;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,160,95,.6);color:#fff;font-size:14px;letter-spacing:-.01em;white-space:nowrap;transition:background .3s,color .3s}
 .pro-pill b{font-weight:600;color:var(--o-300);transition:color .3s}

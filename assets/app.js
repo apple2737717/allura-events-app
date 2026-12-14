@@ -112,23 +112,41 @@ const tsDecode=(x,today=new Date().toISOString().slice(0,10))=>x.name?{...x,past
   sources:(x.so||[]).map(s=>({source:s[0],label:TS_LABEL[s[0]]||s[0],url:s[1],calendar:s[2]||null,calendarId:s[3]||null})),
   ...(x.description!=null&&{description:x.description}),...(x.address!=null&&{address:x.address}),
   ...(x.lat!=null&&{lat:x.lat,lng:x.lng}),...(x.image!=null&&{image:x.image}),...(x.im&&{image:x.im})});   // im: picture URL in tradeshows-first.json
-function loadTradeshows(){
+/* the trade show list. data/tradeshows-first.json says how many pieces it comes in (data/tradeshows/l-000.json…, 5000 shows each);
+   they download side by side and onPart({events,loaded,chunks,count}) hears each time the list grows (pieces are added in order,
+   so the shows so far are always the start of the list). Older data without pieces: the single data/tradeshows.json. */
+let tsFirstP=null;
+const tsFirstRaw=()=>tsFirstP||(tsFirstP=fetch('data/tradeshows-first.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null));
+const tsParts=new Set();
+function loadTradeshows(onPart){
+  if(onPart){ if(tsCache) onPart({events:tsCache.events,loaded:1,chunks:1,count:tsCache.events.length}); else tsParts.add(onPart); }
   if(tsPromise) return tsPromise;
-  const today=new Date().toISOString().slice(0,10);
-  tsPromise=fetch('data/tradeshows.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).then(d=>{
-    const events=d.events.map(x=>tsDecode(x,today)).filter(tsLive);
-    tsCache={...d,events,upcoming:events.length}; return tsCache;
+  const today=new Date().toISOString().slice(0,10), getJ=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()});
+  tsPromise=tsFirstRaw().then(f=>{
+    if(!f||!f.chunks) return getJ('data/tradeshows.json').then(d=>({generatedAt:d.generatedAt,list:d.events.map(x=>tsDecode(x,today))}));
+    const parts=new Array(f.chunks); let ready=0;
+    return Promise.all(Array.from({length:f.chunks},(_,k)=>getJ(`data/tradeshows/l-${String(k).padStart(3,'0')}.json`).then(a=>{
+      parts[k]=a.map(x=>tsDecode(x,today));
+      let n=ready; while(n<parts.length&&parts[n]) n++;
+      if(n>ready&&n<parts.length){ ready=n; const events=parts.slice(0,n).flat().filter(tsLive); tsParts.forEach(cb=>{try{cb({events,loaded:n,chunks:f.chunks,count:f.count})}catch(e){console.error(e)}}); }
+    }))).then(()=>({generatedAt:f.generatedAt,list:parts.flat()}));
+  }).then(({generatedAt,list})=>{
+    const events=list.filter(tsLive);
+    tsCache={generatedAt,count:events.length,events,upcoming:events.length}; tsParts.clear(); return tsCache;
   });
-  tsPromise.catch(()=>{tsPromise=null});
+  tsPromise.catch(()=>{tsPromise=null;tsParts.clear()});
   return tsPromise;
 }
-/* the first ~400 shows in list order (data/tradeshows-first.json, ~30 KB over the wire): enough for the Trade Shows page's
-   first screen while the full list downloads. Resolves null when the file is missing (older data) or the full list won the race. */
+/* the first ~400 shows in list order (data/tradeshows-first.json): enough for the Trade Shows page's first screen while the
+   pieces download. Resolves null when the file is missing (older data) or the full list is already in. */
 function loadTradeshowsFirst(){
   if(tsCache) return Promise.resolve(null);
   const today=new Date().toISOString().slice(0,10);
-  return fetch('data/tradeshows-first.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>d&&!tsCache?{count:d.count,events:d.events.map(x=>tsDecode(x,today)).filter(tsLive)}:null).catch(()=>null);
+  return tsFirstRaw().then(d=>d&&!tsCache?{count:d.count,events:d.events.map(x=>tsDecode(x,today)).filter(tsLive)}:null);
 }
+/* which show a listing URL belongs to (a "What's on" card links tradeshows.html?src=<url>): one small bucket, not the whole list */
+const tsUrlHash=u=>{let x=0;for(let i=0;i<u.length;i++)x=(x*31+u.charCodeAt(i))>>>0;return x%100};   // same hash in tradeshow-scanner/lib/export.mjs
+const tsFindBySrc=u=>fetch(`data/tradeshows/u-${String(tsUrlHash(u)).padStart(2,'0')}.json`).then(r=>r.ok?r.json():{}).then(b=>b[u]||null).catch(()=>null);
 /* one show's bucket file (~250 KB of the 100): long fields, plus the full record once the scanner has written it */
 const tsFiles={};   // each bucket file is fetched once per page
 const tsFile=id=>tsFiles[id%100]||(tsFiles[id%100]=fetch('data/tradeshows/d-'+String(id%100).padStart(2,'0')+'.json').then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).catch(e=>{delete tsFiles[id%100];throw e}));
@@ -241,7 +259,7 @@ function renderHeader(){
     <div class="hdr-right">
       <button class="city-btn" id="cityBtn"><i class="fa fa-map-marker"></i> <span class="cn">${esc(c.name)}</span> <i class="fa fa-angle-down"></i></button>
       <form class="hdr-search" id="hdrSearch" role="search"><i class="fa fa-search"></i><input name="q" placeholder="Search events" autocomplete="off" aria-label="Search events"></form>
-      <a class="pro-pill ${window.AEPRO&&AEPRO.isPro()?'is-pro':''}" href="pro.html" title="eventsPro">events<b>Pro</b></a>
+      ${window.AEPRO&&AEPRO.isPro()?`<a class="pro-pill is-pro" href="pro.html" title="eventsPro">events<b>Pro</b></a>`:`<a class="pro-pill" href="pro.html" title="Get eventsPro"><span class="pp-get">Get&nbsp;</span>events<b>Pro</b></a>`}
       <span id="hdrBell"></span>
       <div class="user-wrap">${u?`<button class="avatar-btn" id="userBtn" aria-label="Account menu"><span class="avatar">${esc(u.name[0]||'U').toUpperCase()}</span></button>`
         :`<button class="signin-btn" id="signinBtn">Sign in</button>`}</div>
@@ -548,7 +566,7 @@ P.home.after=()=>{
     const cc=d.cc||{};
     /* popular = most upcoming trade shows; both lists lead with the USA */
 const US='USA', row=(href,i,name,sub,n)=>`<li><a href="${href}"><span class="cx-n">${String(i+1).padStart(2,'0')}</span><span class="cx-name">${esc(name)}${sub?`<small>${esc(sub)}</small>`:''}</span><span class="cx-c">${fmtN(n)} trade shows</span><i class="fa fa-angle-right" aria-hidden="true"></i></a></li>`;
-    const topC=Object.entries(cc).sort((a,b)=>(b[0]===US)-(a[0]===US)||b[1]-a[1]).slice(0,6);
+    const isUSn=k=>/^(usa|united states)$/i.test(k), topC=Object.entries(cc).sort((a,b)=>isUSn(b[0])-isUSn(a[0])||b[1]-a[1]).slice(0,6);
     const cities=d.topCities||[], usC=cities.filter(x=>x.country===US).slice(0,3), intl=cities.filter(x=>x.country!==US).slice(0,6-usC.length);
     const topCity=[...usC,...intl];
     if(topCity.length) $('#homeCityList').innerHTML=topCity.map((x,i)=>row(`tradeshows.html?city=${encodeURIComponent(x.label)}${x.country&&x.country!==US?`&country=${encodeURIComponent(x.raw)}`:''}`,i,x.label,x.country,x.n)).join('');
@@ -1030,7 +1048,7 @@ P.info=()=>{const k=qs.get('p');const d=INFO[k]||INFO['blog'];document.title=d[0
   <section class="sec" style="padding-bottom:70px"><div class="cta-band"><h2>${d[0]}</h2><p>${d[1]}</p><a class="btn btn-white btn-lg" href="${d[4]}">${d[3]}</a></div></section></div>`};
 
 /* expose shared helpers for page modules (tradeshows.js) */
-window.AEUI = { $, $$, esc, fmtN, modal, closeModal, toast, store, qs, EXT, loadTradeshows, loadTradeshowsFirst, tsDetail, tsOne, tsFile, tsImg, tsName, tsRow, tsLive, isLive, tsShownSources, TS_HIDDEN_SRC,
+window.AEUI = { $, $$, esc, fmtN, modal, closeModal, toast, store, qs, EXT, loadTradeshows, loadTradeshowsFirst, tsFindBySrc, tsDetail, tsOne, tsFile, tsImg, tsName, tsRow, tsLive, isLive, tsShownSources, TS_HIDDEN_SRC,
   requireAuth, authModal, user, L, grid, card, cover, fmtDate, currentCity, cityOf, renderHeader };
 
 /* ---------- boot ---------- */

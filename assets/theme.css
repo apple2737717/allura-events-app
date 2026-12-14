@@ -1257,3 +1257,28 @@ main > .wrap:last-child{padding-bottom:clamp(56px,7vw,96px)}
 /* long ranges: what the dates really mean ("Meets twice a year · dates TBA", "Next: Sat 19 Dec"), on its own line */
 .tc-meta em.ts-sched{display:block;white-space:normal;font-style:normal;color:var(--accent);font-size:.92em;margin-top:2px}
 .ts-slots{line-height:1.6}
+
+/* ===== navbar colours (trial, navbar only): flat orange in a few shades, no gradients =====
+   links: soft white, white on hover, the current page in orange with an orange underline
+   eventsPro: dark pill, white "events", bold orange "Pro"
+   avatar: solid brand orange stays the one strong colour; a thin line under the bar once the page scrolls */
+.hdr-nav a{color:rgba(255,255,255,.74);opacity:1;transition:color .25s}
+.hdr-nav a:hover{color:#fff}
+.hdr-nav a.active{color:#ffa56e}
+.hdr-nav a.active::after{background:var(--accent);height:2px;bottom:-5px}
+.hdr .city-btn{color:rgba(255,255,255,.74)}
+.hdr .city-btn:hover{color:#fff}
+/* eventsPro member: dark pill, orange border, white "events", bold orange "Pro" */
+.hdr .pro-pill.is-pro{background:#121212;border-color:var(--accent);color:#fff}
+.hdr .pro-pill.is-pro b{color:var(--accent);font-weight:700}
+.hdr .pro-pill.is-pro::after{display:none}
+.hdr .pro-pill.is-pro:hover{background:#121212;border-color:#ffa56e;color:#fff}
+/* eventsPro, not a member: "Get eventsPro" as a solid flat orange button with dark text */
+.hdr .pro-pill:not(.is-pro){background:var(--accent);border-color:var(--accent);color:#2b1306;font-weight:500}
+.hdr .pro-pill:not(.is-pro) b{color:#2b1306;font-weight:700}
+.hdr .pro-pill:not(.is-pro)::after{display:none}
+.hdr .pro-pill:not(.is-pro):hover{background:#ffa56e;border-color:#ffa56e;color:#2b1306}
+.hdr .pro-pill:not(.is-pro):hover b{color:#2b1306}
+.hdr .avatar{background:var(--accent);color:#111;box-shadow:0 0 0 2px rgba(16,16,16,.9),0 0 0 3px rgba(242,136,75,.45)}
+.hdr-cta:hover{background:var(--accent);color:#111;border-color:var(--accent)}
+.hdr.scrolled,.hdr.dark.scrolled{box-shadow:inset 0 -1px 0 rgba(242,136,75,.18)}
