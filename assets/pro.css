@@ -1,11 +1,11 @@
 /* ================= eventsPro (loaded after theme.css) ================= */
-.pro-pill{display:inline-flex;align-items:center;gap:1px;padding:7px 13px;border-radius:999px;border:1px solid rgba(242,136,75,.55);color:#fff;font-size:14px;letter-spacing:-.01em;white-space:nowrap;transition:background .3s,color .3s}
-.pro-pill b{font-weight:600;color:var(--accent);transition:color .3s}
-.pro-pill:hover{background:var(--accent);color:#111}.pro-pill:hover b{color:#111}
-.pro-pill.is-pro{background:var(--accent);color:#111}.pro-pill.is-pro b{color:#111}
+.pro-pill{display:inline-flex;align-items:center;gap:1px;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,160,95,.6);color:#fff;font-size:14px;letter-spacing:-.01em;white-space:nowrap;transition:background .3s,color .3s}
+.pro-pill b{font-weight:600;color:var(--o-300);transition:color .3s}
+.pro-pill:hover{background:var(--fill);background-origin:border-box;border-color:transparent;color:#111}.pro-pill:hover b{color:#111}
+.pro-pill.is-pro{background:var(--fill);background-origin:border-box;border-color:transparent;color:#111}.pro-pill.is-pro b{color:#111}
 .pro-pill.is-pro::after{content:"\2713";margin-left:5px;font-size:11px}
 .bell{position:relative;background:none;border:0;color:#fff;font-size:18px;padding:4px 6px}
-.bell-n{position:absolute;top:-2px;right:-4px;min-width:17px;height:17px;border-radius:999px;background:var(--accent);color:#111;font-size:10px;font-weight:600;display:grid;place-items:center;padding:0 4px}
+.bell-n{position:absolute;top:-2px;right:-4px;min-width:17px;height:17px;border-radius:999px;background:var(--coral);color:#111;font-size:10px;font-weight:600;display:grid;place-items:center;padding:0 4px}
 .bell-menu{right:-60px;width:320px;max-height:70vh;overflow:auto}
 .bm-a{padding:10px 16px;border-bottom:1px solid var(--line)}
 .bm-a small{color:var(--muted);display:block;margin-top:2px}
@@ -24,7 +24,7 @@
 .pw-act{display:flex;gap:10px;flex-wrap:wrap}
 .seg-toggle{display:inline-flex;background:var(--bg-2);border:1px solid var(--line);border-radius:999px;padding:3px;font-size:13px;letter-spacing:0;vertical-align:middle}
 .seg-toggle button{border:0;background:none;color:var(--muted);padding:7px 14px;border-radius:999px;font:inherit}
-.seg-toggle button.on{background:var(--accent);color:#111}
+.seg-toggle button.on{background:var(--fill);color:#111}
 .seg-toggle small{opacity:.8}
 .modal-b .seg-toggle{margin-bottom:18px}
 .co-row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px;color:var(--head)}
@@ -44,13 +44,13 @@
 /* homepage Spotlight (paid boosts) */
 .spotlight-sec{padding-bottom:20px}
 .spot-grid{grid-template-columns:repeat(4,1fr)}
-.ev-card.spons .ev-thumb{box-shadow:0 0 0 2px var(--accent)}
-.spot-cta a{display:flex;flex-direction:column;justify-content:flex-end;gap:10px;height:100%;min-height:240px;padding:22px;border-radius:var(--radius);border:1px dashed rgba(242,136,75,.55);background:radial-gradient(80% 70% at 90% 0%,rgba(242,136,75,.22),transparent 70%);transition:background .3s}
-.spot-cta a:hover{background:radial-gradient(90% 80% at 90% 0%,rgba(242,136,75,.35),transparent 70%)}
+.ev-card.spons .ev-thumb{box-shadow:0 0 0 2px var(--amber)}
+.spot-cta a{display:flex;flex-direction:column;justify-content:flex-end;gap:10px;height:100%;min-height:240px;padding:22px;border-radius:var(--radius);border:1px dashed rgba(255,160,95,.5);background:radial-gradient(80% 70% at 92% 0%,rgba(255,184,92,.24),transparent 68%),radial-gradient(75% 65% at 0% 100%,rgba(156,63,20,.42),transparent 70%),rgba(42,23,12,.55);transition:border-color .3s,box-shadow .3s}
+.spot-cta a:hover{border-color:var(--o-300);box-shadow:inset 0 0 60px rgba(255,160,95,.14)}
 .spot-cta b{font-size:26px;font-weight:400;letter-spacing:-.03em;color:#fff;line-height:1.05}
 .spot-cta span:not(.sec-label){color:var(--muted);font-size:14px;line-height:1.45}
-.spot-cta em{font-style:normal;color:var(--accent)}
-.ts-cover{display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:18px;background:linear-gradient(135deg,#2a1a10,#f2884b)}
+.spot-cta em{font-style:normal;color:var(--o-300)}
+.ts-cover{display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:18px;background:linear-gradient(135deg,var(--o-950),var(--o-700) 60%,var(--o-400))}
 .ts-cover span{font-size:40px}.ts-cover b{color:#fff;font-weight:400;font-size:20px;letter-spacing:-.02em;line-height:1.1}
 
 /* trade show list: sponsored pins, free-plan lock, compare */
@@ -81,7 +81,7 @@
 .cmp-tray .btn-primary{min-height:38px;padding:8px 18px}
 
 /* eventsPro page */
-.pro-hero{position:relative;padding:clamp(100px,16vh,170px) 0 clamp(40px,7vh,80px);background:radial-gradient(60% 80% at 85% 0%,rgba(242,136,75,.28),transparent 65%),#171717;overflow:hidden}
+.pro-hero{position:relative;padding:clamp(100px,16vh,170px) 0 clamp(40px,7vh,80px);background:radial-gradient(34% 46% at 88% 0%,rgba(255,184,92,.2),transparent 70%),radial-gradient(60% 80% at 85% 0%,rgba(224,111,46,.3),transparent 65%),#171717;overflow:hidden}
 .pro-hero h1{font-size:clamp(64px,12vw,200px);font-weight:400;letter-spacing:-.06em;line-height:.86;margin-top:22px}
 .pro-hero h1 em{font-style:normal;color:var(--accent)}
 .pro-hero p{max-width:56ch;color:rgba(255,255,255,.75);font-size:18px;line-height:1.5;margin-top:24px}
@@ -91,7 +91,7 @@
 .plan{position:relative;display:flex;flex-direction:column;gap:14px;padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--bg-2)}
 .plan.hot{border-color:var(--accent);background:linear-gradient(180deg,rgba(242,136,75,.1),var(--bg-2) 45%)}
 .plan.current{outline:2px solid rgba(255,255,255,.25)}
-.plan-tag{position:absolute;top:-12px;left:24px;background:var(--accent);color:#111;font-size:12px;padding:4px 12px;border-radius:999px}
+.plan-tag{position:absolute;top:-12px;left:24px;background:var(--fill);color:#111;font-size:12px;padding:4px 12px;border-radius:999px}
 .plan h3{font-size:26px;letter-spacing:-.03em}.plan h3 b{color:var(--accent);font-weight:400}
 .plan>p{color:var(--muted);margin:0}
 .plan-price b{font-size:48px;font-weight:400;letter-spacing:-.04em;color:var(--head)}

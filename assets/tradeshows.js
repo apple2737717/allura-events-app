@@ -13,8 +13,19 @@ const isNewShow = e => e.firstSeen && (Date.now()-new Date(e.firstSeen+'T00:00:0
 const key = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const titleCase = s => /[a-z]/.test(s) ? s : s.toLowerCase().replace(/\b([a-z])/g,m=>m.toUpperCase()).replace(/\b(Of|And|The|For|In|On|At|De|Du|Des)\b/g,m=>m.toLowerCase()).replace(/^./,m=>m.toUpperCase());
 
-let ALL = [], STATUS = null, SHOWN = 60;
-const F = { q:'', country:'', city:'', industry:'', source:'', month:'', when:'', from:'', to:'', calendar:'' };
+const PER = 24;   // trade shows per page
+let ALL = [], STATUS = null, SHOWN = PER;   // SHOWN = end of the current page (page n -> n*PER); filters reset it to PER = page 1
+let PARTIAL = 0;   // while only data/tradeshows-first.json is in: the full list's show count (0 once everything has loaded)
+const F = { q:'', country:'', city:'', industry:'', source:'', month:'', when:'', from:'', to:'', calendar:'', dur:'' };
+/* Duration filter (?dur=): how many days a show runs. Any number works in the address: ?dur=60 (exactly 60 days),
+   ?dur=30-60 (30 to 60), ?dur=60up (60 or more). Separate-dates listings count their next day or block;
+   "multi" keeps only listings held on several separate dates. Shows with only a month known have no duration. */
+const durRange = v => { let m;
+  if((m=/^(\d+)$/.exec(v))) return [+m[1],+m[1]];
+  if((m=/^(\d+)-(\d+)$/.exec(v))) return [Math.min(+m[1],+m[2]),Math.max(+m[1],+m[2])];
+  if((m=/^(\d+)(?:up|\+)$/.exec(v))) return [+m[1],Infinity];
+  return null; };
+const durDays = e => e.precision==='day'&&e.start ? Math.round((pd(e.end||e.start)-pd(e.start))/864e5)+1 : 0;
 let VIEW = 'grid';   // 'grid' | 'list' — remembered in this browser
 /* date window for the "When" filter: presets stay relative to today; "custom" uses the From / To inputs */
 function whenRange(){
@@ -37,8 +48,38 @@ function dateLabel(e){
   if(e.precision==='month') return MONTH_FULL[s.getMonth()]+' '+s.getFullYear()+' · exact dates TBA';
   const en=e.end?pd(e.end):s;
   if(+en===+s) return `${DOW[s.getDay()]}, ${s.getDate()} ${MON[s.getMonth()]} ${s.getFullYear()}`;
+  if(s.getFullYear()!==en.getFullYear()) return `${s.getDate()} ${MON[s.getMonth()]} ${s.getFullYear()} – ${en.getDate()} ${MON[en.getMonth()]} ${en.getFullYear()}`;
   return s.getMonth()===en.getMonth() ? `${s.getDate()}–${en.getDate()} ${MON[s.getMonth()]} ${s.getFullYear()}` : `${s.getDate()} ${MON[s.getMonth()]} – ${en.getDate()} ${MON[en.getMonth()]} ${en.getFullYear()}`;
 }
+/* A long range is rarely every day. Listings that are really separate days (AllEvents' own date list, a group that
+   meets twice a year) come from the scanner already placed on their next date, with every date in e.dates; the
+   rest keep their range plus what the listing says about it ("Every Friday", "Open daily throughout"). */
+const slotTime = x => { const m=x.match(/ (\d\d):(\d\d)/); if(!m) return ''; const h=+m[1]; return `${h%12||12}${m[2]!=='00'?':'+m[2]:''} ${h<12?'AM':'PM'}`; };
+/* a date entry is one day ("2027-01-18 08:00") or a block of days from the show's website ("2027-02-12/2027-02-14") */
+const slotEnd = x => x.split('/').pop().slice(0,10);
+const slotLabel = (x, yr) => { const d=pd(x.slice(0,10)), t=slotTime(x), y=yr||d.getFullYear()!==new Date().getFullYear()?' '+d.getFullYear():'';
+  if(x.includes('/')){ const b=pd(slotEnd(x));
+    return d.getMonth()===b.getMonth()?`${d.getDate()}–${b.getDate()} ${MON[d.getMonth()]}${y}`:`${d.getDate()} ${MON[d.getMonth()]} – ${b.getDate()} ${MON[b.getMonth()]}${y}`; }
+  return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}${y}${t?', '+t:''}`; };
+function scheduleNote(e, days){
+  if(e.dates&&e.dates.length){
+    const tk=todayKey(), up=e.dates.filter(x=>slotEnd(x)>=tk), past=e.dates.length-up.length;
+    const more=Math.max((e.dateCount||e.dates.length)-past, up.length)-1, parts=[];
+    if(up[0]&&slotTime(up[0])) parts.push(slotTime(up[0]));
+    if(more>0&&more<=2&&up.length-1===more) parts.push('Also '+up.slice(1).map(x=>slotLabel(x)).join(', '));   // a short list: name them
+    else if(more>0) parts.push(`+${more} more date${more>1?'s':''}`);
+    else if(e.schedule) parts.push(e.schedule);
+    return parts.join(' · ');
+  }
+  if(e.schedule) return e.schedule;
+  return days>1?`${days} days`:'';
+}
+/* the upcoming dates of a separate-dates listing (dates already held are left out) */
+const upDates = e => (e.dates||[]).filter(x=>slotEnd(x)>=todayKey());
+const slotList = e => { const {esc}=U(), up=upDates(e), past=(e.dates||[]).length-up.length;
+  const more=Math.max((e.dateCount||0)-past-up.length,0), yr=new Set(up.map(x=>x.slice(0,4))).size>1;   // years on every date when they differ
+  return up.map(x=>esc(slotLabel(x,yr))).join(' · ')+(more>0?` · +${more} more`:''); };
+const hasSlotList = e => upDates(e).length>1 || (upDates(e).length && (e.dateCount||0)>(e.dates||[]).length);
 const place = e => [e.city, e.country].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(', ');
 
 function filtered(){
@@ -57,6 +98,8 @@ function filtered(){
     if(F.source && !e.sources.some(s=>s.source===F.source)) return false;
     if(F.month && !(e.start||'').startsWith(F.month)) return false;
     if(F.calendar && !e.sources.some(s=>s.calendarId===F.calendar)) return false;
+    if(F.dur==='multi'){ if(!(e.dates&&e.dates.length>1||(e.dateCount||0)>1)) return false; }
+    else if(F.dur&&durRange(F.dur)){ const n=durDays(e), [a,b]=durRange(F.dur); if(!n||n<a||n>b) return false; }
     return true;
   });
 }
@@ -101,7 +144,7 @@ function badge(e){
 function row(e, sponsored){
   const {esc}=U(); const cmpOn=PRO()&&PRO().compareIds().includes(e.id);
   return `<article class="ts-row ${sponsored?'is-spons':''}" data-id="${e.id}">${badge(e)}
-    <a class="tr-img" href="event.html?id=ts-${e.id}" tabindex="-1" aria-hidden="true" data-img="${e.id}">${U().cover(tsArt(titleCase(e.name),e.industries||e.name,e.id))}</a>
+    <a class="tr-img" href="event.html?id=ts-${e.id}" tabindex="-1" aria-hidden="true"${cardPic(e)}</a>
     <div class="ts-main"><h3>${sponsored?'<span class="ts-spons">Sponsored</span> ':''}${PRO()&&PRO().isPro()&&isNewShow(e)?'<span class="ts-new">New</span> ':''}<a class="ts-link" href="event.html?id=ts-${e.id}">${esc(titleCase(e.name))}</a>${e.status!=='scheduled'?` <span class="ts-flag">${esc(e.status)}</span>`:''}</h3>
       <div class="ts-meta"><span><i class="fa fa-calendar-o"></i> ${dateLabel(e)}</span>${place(e)?`<span><i class="fa fa-map-marker"></i> ${esc(place(e))}</span>`:''}${e.venue&&e.venue!=='Online'?`<span><i class="fa fa-building-o"></i> ${esc(e.venue)}</span>`:''}</div>
       ${e.industries?`<div class="ts-tags">${e.industries.split(', ').slice(0,4).map(t=>`<button class="ts-tag" data-ind="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
@@ -125,6 +168,10 @@ function tsCoverHtml(a, big){
   const html=U().cover({...a,image:null},big);
   return a.image ? html.replace(/<\/div>\s*$/, tsImgTag(a.image,big)+'</div>') : html;
 }
+/* a card's picture: drawn straight away when the show's image is already known (the first-page file carries them),
+   otherwise artwork now and the image from data/tradeshows/img/ when the card nears the screen */
+const cardPic = e => e.image ? '>'+tsCoverHtml(tsArt(titleCase(e.name),e.industries||e.name,e.id,e.image))
+  : ` data-img="${e.id}">`+U().cover(tsArt(titleCase(e.name),e.industries||e.name,e.id));
 /* list cards: artwork first, then the real picture from data/tradeshows/img/ once the card scrolls near the screen */
 let imgObs=null;
 function loadCardImages(root){
@@ -143,11 +190,11 @@ function card(e, sponsored){
   const sub=!s?'':e.precision==='month'?MON[s.getMonth()]:`${MON[s.getMonth()]} · ${DOW[s.getDay()]}`;
   const days=s&&en&&e.precision!=='month'?Math.round((en-s)/864e5)+1:0;
   return `<article class="ts-card ${sponsored?'is-spons':''}" data-id="${e.id}">
-    <a class="tc-img" href="event.html?id=ts-${e.id}" tabindex="-1" aria-hidden="true" data-img="${e.id}">${U().cover(tsArt(titleCase(e.name),e.industries||e.name,e.id))}</a>
+    <a class="tc-img" href="event.html?id=ts-${e.id}" tabindex="-1" aria-hidden="true"${cardPic(e)}</a>
     <div class="tc-top"><div class="tc-date"><b>${day}</b><span>${sub}</span></div>
       <div class="tc-srcs">${(srcs=>srcs.slice(0,2).map(x=>`<span class="ts-src" style="--c:${SRC_COLORS[x.source]||'#888'}">${esc(x.label)}</span>`).join('')+(srcs.length>2?`<span class="tc-more">+${srcs.length-2}</span>`:''))(U().tsShownSources(e))}</div></div>
     <h3>${sponsored?'<span class="ts-spons">Sponsored</span> ':''}${PRO()&&PRO().isPro()&&isNewShow(e)?'<span class="ts-new">New</span> ':''}<a class="ts-link" href="event.html?id=ts-${e.id}">${esc(titleCase(e.name))}</a>${e.status!=='scheduled'?` <span class="ts-flag">${esc(e.status)}</span>`:''}</h3>
-    <div class="tc-meta"><div><i class="fa fa-calendar-o"></i><span>${dateLabel(e)}${days>1?` <em>· ${days} days</em>`:''}</span></div>
+    <div class="tc-meta"><div><i class="fa fa-calendar-o"></i><span>${dateLabel(e)}${(n=>!n?'':e.schedule||(e.dates&&e.dates.length)?`<em class="ts-sched">${U().esc(n)}</em>`:` <em>· ${U().esc(n)}</em>`)(scheduleNote(e,days))}</span></div>
       ${place(e)?`<div><i class="fa fa-map-marker"></i><span>${esc(place(e))}</span></div>`:''}
       ${e.venue&&e.venue!=='Online'&&e.venue!==e.city?`<div><i class="fa fa-building-o"></i><span>${esc(e.venue)}</span></div>`:''}</div>
     ${e.industries?`<div class="ts-tags">${e.industries.split(', ').slice(0,3).map(t=>`<button class="ts-tag" data-ind="${esc(t)}">${esc(t)}</button>`).join('')}</div>`:''}
@@ -161,35 +208,53 @@ function renderList(list){
   const spons=(PRO()?PRO().boostedIds('tradeshows'):[]).map(b=>list.find(e=>e.id==b.id)).filter(Boolean);
   if(spons.length) html+=`<div class="ts-spons-wrap">${wrap(spons.map(e=>one(e,true)).join(''))}</div>`;
   const cap=PRO()?PRO().lim('list'):Infinity;
-  // with a date window, shows that start inside it come first; ones that began earlier and are still on go last
-  const win=whenRange(), early=e=>win&&e.start&&e.start<win[0];
-  if(win) list=[...list.filter(e=>!early(e)), ...list.filter(early)];
-  const nRunning=win?list.filter(early).length:0;
-  for(const e of list.slice(0,Math.min(SHOWN,cap))){
+  // with a date window, shows that start inside it come first; ones that began earlier and are still on go last.
+  // Without one, shows that already started and haven't ended lead the list under "Happening now".
+  const win=whenRange(), tk=todayKey();
+  const early=win?(e=>e.start&&e.start<win[0]):(e=>e.precision!=='month'&&e.start&&e.start<tk&&(e.end||e.start)>=tk);
+  list=win?[...list.filter(e=>!early(e)), ...list.filter(early)]:[...list.filter(early), ...list.filter(e=>!early(e))];
+  const nRunning=list.filter(early).length;
+  const avail=Math.min(list.length,cap), pages=Math.max(1,Math.ceil(avail/PER)), page=Math.min(Math.max(1,Math.round(SHOWN/PER)),pages);
+  for(const e of list.slice((page-1)*PER,Math.min(page*PER,avail))){
     const m=early(e)?'running':e.start?e.start.slice(0,7):'tba';
     if(m!==cur){html+=buf?wrap(buf):'';buf='';cur=m;
-      if(m==='running') html+=`<h2 class="ts-month">Already running<small>${nRunning} show${nRunning===1?'':'s'} that started earlier and are still on</small></h2>`;
-      else {const d=e.start?pd(e.start):null;const n=list.filter(x=>!early(x)&&(x.start||'tba').startsWith(m)).length;html+=`<h2 class="ts-month">${d?MONTH_FULL[d.getMonth()]+' '+d.getFullYear():'Date to be announced'}<small>${n} show${n===1?'':'s'}</small></h2>`}}
+      if(m==='running') html+=win?`<h2 class="ts-month">Already running<small>${nRunning} show${nRunning===1?'':'s'} that started earlier and are still on</small></h2>`
+        :`<h2 class="ts-month">Happening now<small>${nRunning} show${nRunning===1?'':'s'} already under way</small></h2>`;
+      else {const d=e.start?pd(e.start):null;const n=list.filter(x=>!early(x)&&(x.start||'tba').startsWith(m)).length;html+=`<h2 class="ts-month">${d?MONTH_FULL[d.getMonth()]+' '+d.getFullYear():'Date to be announced'}${PARTIAL?'':`<small>${n} show${n===1?'':'s'}</small>`}</h2>`}}
     buf+=one(e);
   }
   html+=buf?wrap(buf):'';
-  if(list.length>cap && SHOWN>=cap) html+=`<div class="ts-lock"><div class="ts-lock-fade">${wrap(list.slice(cap,cap+3).map(e=>one(e)).join(''))}</div>
+  let pager='';
+  if(pages>1){
+    const nums=[...new Set([1,page-1,page,page+1,pages].filter(n=>n>=1&&n<=pages))].sort((a,b)=>a-b);
+    let ph='', last=0;
+    for(const n of nums){ if(n-last>1) ph+='<span class="ts-pg-gap">…</span>'; ph+=`<button type="button" class="ts-pg-n${n===page?' on':''}" data-pg="${n}"${n===page?' aria-current="page"':''}>${n}</button>`; last=n; }
+    pager=`<nav class="ts-pager" aria-label="Trade show pages">
+      <button type="button" class="ts-pg-btn" data-pg="${page-1}"${page===1?' disabled':''}><i class="fa fa-angle-left"></i> Prev</button>
+      <div class="ts-pg-nums">${ph}</div>
+      <button type="button" class="ts-pg-btn" data-pg="${page+1}"${page===pages?' disabled':''}>Next <i class="fa fa-angle-right"></i></button>
+      <div class="ts-pg-info">Page ${page} of ${pages.toLocaleString()} · showing ${((page-1)*PER+1).toLocaleString()}–${Math.min(page*PER,avail).toLocaleString()}</div></nav>`;
+  }
+  if(list.length>cap && page===pages) html+=`<div class="ts-lock"><div class="ts-lock-fade">${wrap(list.slice(cap,cap+3).map(e=>one(e)).join(''))}</div>
       <div class="ts-lock-cta"><div class="pw-badge">events<b>Pro</b></div><h3>${(list.length-cap).toLocaleString()} more trade shows match</h3><p>Free accounts see the first ${cap} results. Unlock every show, the full-year calendar, alerts and compare.</p><button class="btn btn-primary btn-lg" data-upgrade="list">Unlock all with eventsPro ↗</button></div></div>`;
-  else if(list.length>SHOWN) html+=`<div class="btn-center"><button class="btn btn-outline btn-lg" id="tsMore">Show more (${(Math.min(list.length,cap)-SHOWN).toLocaleString()} left)</button></div>`;
-  return html;
+  else if(PARTIAL && page===pages) html+=`<div class="empty ts-wait"><i class="fa fa-spinner fa-spin"></i>Loading more trade shows…</div>`;
+  return html+pager;
 }
 function draw(){
   const {$,$$}=U();
   const list=filtered();
-  $('#tsCount').textContent=`${list.length.toLocaleString()} trade show${list.length===1?'':'s'}`;
+  const total=PARTIAL||list.length;
+  $('#tsCount').textContent=`${total.toLocaleString()} trade show${total===1?'':'s'}`;
   $('#tsClear').style.visibility=Object.values(F).some(Boolean)?'':'hidden';   // only offer "Clear filters" when something is set
   document.querySelectorAll('.ts-filters select').forEach(s=>s.classList.toggle('set',!!s.value));
   document.querySelectorAll('#tsRange input').forEach(i=>i.classList.toggle('set',!!i.value));
   $('#tsBody').innerHTML = renderList(list);
   loadCardImages($('#tsBody'));
-  $('#tsMore')&&($('#tsMore').onclick=()=>{SHOWN+=120;draw()});
+  // pages: click Prev / Next / a number, then jump back to the top of the list
+  $$('.ts-pager [data-pg]').forEach(b=>b.onclick=()=>{ SHOWN=(+b.dataset.pg)*PER; draw();
+    const top=$('#tsBody').getBoundingClientRect().top+scrollY-110; scrollTo({top:Math.max(0,top),behavior:'smooth'}); });
   $$('[data-cal]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();toggleShow(b.dataset.cal,draw)});
-  $$('[data-ind]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();F.industry=b.dataset.ind;$('#fInd').value=F.industry;SHOWN=60;draw()});
+  $$('[data-ind]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();if(PARTIAL)return U().toast('Still loading every show — try again in a moment');F.industry=b.dataset.ind;$('#fInd').value=F.industry;SHOWN=PER;draw()});
   // a show opens its own page (event.html?id=ts-<id>); the title is a real link for new-tab clicks and search engines
   $$('.ts-row,.ts-card').forEach(r=>r.onclick=ev=>{ if(ev.target.closest('a,button')) return; const u='event.html?id=ts-'+r.dataset.id; ev.ctrlKey||ev.metaKey?open(u,'_blank'):location.href=u; });
   const p=new URLSearchParams(); for(const k in F) if(F[k]) p.set(k,F[k]);
@@ -223,7 +288,7 @@ async function openShow(e){
       <div>First seen ${new Date(e.firstSeen).toLocaleDateString()} · last confirmed ${new Date(e.lastSeen).toLocaleDateString()}</div></div>
     ${PRO()&&!PRO().isPro()?`<div class="meter-note"><i class="fa fa-diamond"></i> ${PRO().viewsLeft()} of ${PRO().lim('views')} free show details left this month · <a href="#" data-upgrade="views">Go unlimited with eventsPro</a></div>`:''}</div>`);
   const more=m.querySelector('.ts-det-more'); if(more) more.onclick=()=>{const d=m.querySelector('.ts-det-desc'), open=d.classList.toggle('clamp'); more.textContent=open?'Read more':'Show less'};
-  m.querySelectorAll('[data-indf]').forEach(b=>b.onclick=()=>{U().closeModal();F.industry=b.dataset.indf;const s=document.getElementById('fInd');if(s)s.value=F.industry;SHOWN=60;draw()});
+  m.querySelectorAll('[data-indf]').forEach(b=>b.onclick=()=>{U().closeModal();F.industry=b.dataset.indf;const s=document.getElementById('fInd');if(s)s.value=F.industry;SHOWN=PER;draw()});
   const bindAdd=()=>{const mb=m.querySelector('[data-cal]'); if(mb) mb.onclick=()=>toggleShow(e.id,()=>{ if(mb.isConnected){mb.outerHTML=addBtnHtml(e);bindAdd()} draw(); });}; bindAdd();
   m.querySelectorAll('[data-calf]').forEach(a=>a.onclick=ev=>{ev.preventDefault();U().closeModal();F.calendar=a.dataset.calf;draw();});
 }
@@ -259,6 +324,7 @@ PAGES.tradeshows = () => `
       <select id="fInd"><option value="">All industries</option></select>
       <select id="fWhen" aria-label="When"><option value="">Any date</option><option value="today">Today</option><option value="tomorrow">Tomorrow</option><option value="weekend">This weekend</option><option value="week">Next 7 days</option><option value="30">Next 30 days</option><option value="custom">Pick dates…</option><optgroup label="Month" id="fWhenMonths"></optgroup></select>
       <span class="ts-range" id="tsRange" hidden><input type="date" id="fFrom" aria-label="From date"><span>to</span><input type="date" id="fTo" aria-label="To date"></span>
+      <select id="fDur" aria-label="Duration"><option value="">Any length</option><option value="1">1 day</option><option value="2-3">2–3 days</option><option value="4-7">4–7 days</option><option value="8up">8+ days</option><option value="30up">30+ days</option><option value="60up">60+ days</option><option value="multi">Separate dates</option></select>
       <select id="fSrc"><option value="">All sources</option><option value="eventseye">EventsEye</option><option value="auma">AUMA</option><option value="tsnn">TSNN</option><option value="tradegov">Trade.gov</option><option value="bvents">bvents</option></select>
       </div>
     </div>
@@ -272,10 +338,23 @@ PAGES.tradeshows.after = async () => {
   if(qs.get('view')==='calendar') return location.replace('calendar.html');
   if(/^\d+$/.test(qs.get('id')||'')) return location.replace('event.html?id=ts-'+qs.get('id'));   // old tradeshows.html?id= links: straight to the show's page, without loading the full list
   for(const k in F) F[k]=qs.get(k)||'';
+  VIEW=U().store.get('tsView','grid')==='list'?'list':'grid';
+  /* lazy loading: the full 28 MB list starts downloading now, but with no filters in the URL the first cards come from
+     data/tradeshows-first.json (~30 KB) at once; search and filters switch on when the full list arrives */
+  const fullP=Promise.all([U().loadTradeshows(), fetch('data/scan-status.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>null)]);
+  const ctrls=()=>[$('#fQ'),...$$('.ts-filters select'),...$$('#tsRange input')];
+  if(!Object.values(F).some(Boolean) && !qs.get('src')){
+    const first=await U().loadTradeshowsFirst();
+    if(first&&first.events.length){ ALL=first.events; PARTIAL=first.count;
+      ctrls().forEach(c=>c.disabled=true); $('#fQ').placeholder='Loading search…'; $('.ts-filters').classList.add('ts-loading');
+      draw(); }
+  }
   try{
-    const [d,s]=await Promise.all([U().loadTradeshows(), fetch('data/scan-status.json',{cache:'no-cache'}).then(r=>r.json()).catch(()=>null)]);
-    ALL=d.events; STATUS=s;
-  }catch(e){ $('#tsBody').innerHTML='<div class="empty"><i class="fa fa-exclamation-circle"></i>No trade show data yet. Run <code>node scan.mjs</code> in tradeshow-scanner.</div>'; return; }
+    const [d,s]=await fullP;
+    const pics=new Map(ALL.filter(e=>e.image).map(e=>[e.id,e.image]));   // keep the pictures the first-page file brought
+    ALL=d.events; STATUS=s; if(pics.size) ALL.forEach(e=>{ if(!e.image&&pics.has(e.id)) e.image=pics.get(e.id); });
+  }catch(e){ PARTIAL=0; $('#tsBody').innerHTML='<div class="empty"><i class="fa fa-exclamation-circle"></i>No trade show data yet. Run <code>node scan.mjs</code> in tradeshow-scanner.</div>'; return; }
+  PARTIAL=0; ctrls().forEach(c=>c.disabled=false); $('#fQ').placeholder='Search shows, cities, industries, organisers…'; $('.ts-filters').classList.remove('ts-loading');
 
   const count=(arr)=>{const c={};arr.forEach(v=>v&&(c[v]=(c[v]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1])};
   const cityCounts={}; ALL.forEach(e=>{if(e.past||!e.city)return;const k=cityKey(e.city);(cityCounts[k] ||= {n:0,label:e.city.split(/[,(]/)[0].trim()}).n++});
@@ -286,26 +365,29 @@ PAGES.tradeshows.after = async () => {
   const thisMonth=key(new Date()).slice(0,7);
   $('#fWhenMonths').innerHTML=[...new Set(ALL.map(e=>(e.start||'').slice(0,7)).filter(k=>k&&k>=thisMonth))].sort().map(k=>{const [y,m]=k.split('-');return `<option value="m:${k}">${MONTH_FULL[+m-1]} ${y}</option>`}).join('');
 
-  const bind=(id,k)=>{const el=$(id);el.value=F[k];el.oninput=el.onchange=()=>{F[k]=el.value;SHOWN=60;draw()}};
+  const bind=(id,k)=>{const el=$(id);el.value=F[k];el.oninput=el.onchange=()=>{F[k]=el.value;SHOWN=PER;draw()}};
   bind('#fQ','q');bind('#fCountry','country');bind('#fCity','city');bind('#fInd','industry');bind('#fSrc','source');
+  // a duration typed in the address that isn't a preset (?dur=60, ?dur=30-45) gets its own option, so the menu shows it
+  if(F.dur&&durRange(F.dur)&&![...$('#fDur').options].some(o=>o.value===F.dur)){ const [a,b]=durRange(F.dur);
+    $('#fDur').insertAdjacentHTML('beforeend',`<option value="${esc(F.dur)}">${b===Infinity?a+'+ days':a===b?a+' day'+(a>1?'s':''):a+'–'+b+' days'}</option>`); }
+  bind('#fDur','dur');
   // When: presets / a month / custom From–To
   const wSel=$('#fWhen'), rng=$('#tsRange'), fFrom=$('#fFrom'), fTo=$('#fTo');
   const syncWhen=()=>{ wSel.value=F.month?'m:'+F.month:F.when; if(wSel.value!==(F.month?'m:'+F.month:F.when)){F.month='';F.when='';wSel.value=''}
     rng.hidden=F.when!=='custom'; fFrom.value=F.from; fTo.value=F.to; fTo.min=F.from||''; fFrom.max=F.to||''; };
   wSel.onchange=()=>{ const v=wSel.value; F.month=v.startsWith('m:')?v.slice(2):''; F.when=v.startsWith('m:')?'':v; if(F.when!=='custom'){F.from='';F.to=''}
-    syncWhen(); SHOWN=60; draw(); if(F.when==='custom') fFrom.focus(); };
-  fFrom.onchange=fTo.onchange=()=>{ F.from=fFrom.value; F.to=fTo.value; if(F.from&&F.to&&F.to<F.from){F.to=F.from} syncWhen(); SHOWN=60; draw(); };
+    syncWhen(); SHOWN=PER; draw(); if(F.when==='custom') fFrom.focus(); };
+  fFrom.onchange=fTo.onchange=()=>{ F.from=fFrom.value; F.to=fTo.value; if(F.from&&F.to&&F.to<F.from){F.to=F.from} syncWhen(); SHOWN=PER; draw(); };
   if(F.from||F.to) F.when='custom';
   syncWhen();
   // Grid / List
-  VIEW=U().store.get('tsView','grid')==='list'?'list':'grid';
   const syncView=()=>$$('.ts-view [data-view]').forEach(b=>{b.classList.toggle('on',b.dataset.view===VIEW);b.setAttribute('aria-pressed',b.dataset.view===VIEW)});
   $$('.ts-view [data-view]').forEach(b=>b.onclick=()=>{VIEW=b.dataset.view;U().store.set('tsView',VIEW);syncView();draw()}); syncView();
-  $('#tsClear').onclick=()=>{for(const k in F)F[k]='';['#fQ','#fCountry','#fCity','#fInd','#fSrc'].forEach(s=>$(s).value='');syncWhen();draw()};
+  $('#tsClear').onclick=()=>{for(const k in F)F[k]='';['#fQ','#fCountry','#fCity','#fInd','#fSrc','#fDur'].forEach(s=>$(s).value='');syncWhen();draw()};
   $('#tsSub').onclick=subscribeModal;
   document.addEventListener('ae:boosts',draw);
   const src=qs.get('src');
-  draw();
+  { const y=scrollY; draw(); scrollTo(0,y); }   // swap in the full list without moving the reader
   // ?src=<listing url>: a "What's on" card — go to the page of the show that listing belongs to
   if(src){ const e=ALL.find(x=>x.sources.some(s=>s.url===src)); if(e) location.replace('event.html?id=ts-'+e.id); else U().toast('This event is no longer listed'); }
 };
@@ -334,7 +416,7 @@ PAGES.tsevent.after = async () => {
   const cityQ=(e.city||'').split(/[,(]/)[0].trim();
 
   /* page title + search tags, now that the show is known */
-  const yr=e.start&&!name.includes(e.start.slice(0,4))?e.start.slice(0,4)+' ':'';
+  const yr=e.start&&!/\b20\d\d\b/.test(name)?e.start.slice(0,4)+' ':'';   // no second year when the name already has one
   const t1=`${name} ${yr}| Allura Events`;
   document.title=t1.length<=65?t1:`${name} | Allura Events`;
   const desc=`${name}${e.start?' — '+dateLabel(e):''}${pl?' in '+pl:''}${e.venue&&e.venue!=='Online'?' at '+e.venue:''}. ${inds.length?inds.slice(0,3).join(', ')+' trade show. ':''}Dates, venue and organiser on Allura Events.`.replace(/\s+/g,' ').replace(/^(.{0,157})\s.*$/,(m,a)=>m.length>158?a+'…':m);
@@ -354,18 +436,22 @@ PAGES.tsevent.after = async () => {
   const imgBg=e.image?`url('${esc(e.image).replace(/'/g,'%27')}') center/cover`:'';
   const hostName=e.organizer||'';
   const tsWhere=e.venue&&e.venue!=='Online'?[e.venue,e.address||pl].filter(Boolean).join(', '):(e.address||pl||e.venue||'To be announced');
-  const faqs=[[`When is ${name}?`,dateLabel(e)+(days>1?` (${days} days)`:'')+'.'],[`Where is ${name} held?`,tsWhere+'.'],
+  const sNote=scheduleNote(e,days), sLong=!!(e.dates&&e.dates.length||e.schedule);
+  const faqs=[[`When is ${name}?`,(hasSlotList(e)?`It is held on separate days, not every day in between. Next: ${slotLabel(upDates(e)[0])}. Dates: ${slotList(e)}`:upDates(e).length?slotLabel(upDates(e)[0],true):dateLabel(e)+(sLong?`. ${sNote}`:days>1?` (${days} days)`:''))+'.'],[`Where is ${name} held?`,tsWhere+'.'],
     ...(e.organizer?[[`Who organises ${name}?`,e.organizer+'.']]:[]),...(e.cycle?[[`How often is it held?`,`${name} is held ${e.cycle}.`]]:[]),
     ...(inds.length?[[`Which industries does it cover?`,inds.join(', ')+'.']]:[]),
-    [`How do I register or buy tickets?`,e.website?'Registration and tickets are handled by the organiser — use the official website button on this page.':'Check the listing links at the bottom of this page for registration details.']];
-  const site=e.website&&!locked?esc(e.website):'';
+    [`How do I register or buy tickets?`,e.website?'Registration and tickets are handled by the organiser — use the official website button on this page.':srcs.length?`Tickets and registration are on the ${srcs[0].label} listing — use the Tickets button on this page.`:'Check the listing links at the bottom of this page for registration details.']];
+  // no official website on file (most listings): the listing it came from, which carries tickets / registration
+  const lst=!e.website&&!locked?srcs.find(x=>x.url):null;
+  const site=locked?'':e.website?esc(e.website):lst?esc(lst.url):'';
+  const siteLbl=e.website?'Website':`View on ${esc(lst?lst.label:'')}`;
   const aiQ=`Is the trade show "${name}" (${dateLabel(e)}${pl?', '+pl:''}) worth attending or exhibiting at? Who is it for?`;
   const comments=U().store.get('comments_ts'+e.id,[]);
   const FACE=['#f4a261','#2a9d8f','#e76f51','#8ecae6','#b5838d','#ffb703'];   // placeholder avatars, same as the event page
   const faces=`<span class="faces">${[0,1,2].map(i=>`<i style="background:${FACE[(e.id+i)%6]}"></i>`).join('')}</span>`;
   $('#tsPage').innerHTML=`
   <div class="sticky-ev" id="stickyEv"><div class="wrap"><div class="th" style="background:${imgBg?imgBg+',':''}linear-gradient(135deg,${pal[0]},${pal[1]})"></div><div><b>${esc(name)}</b><span><i class="fa fa-calendar-o"></i> ${dateLabel(e)}${pl?' • '+esc(pl):''}</span></div>
-    <div class="right"><span class="ts-stk-cal"></span><button class="star-btn" data-tsshare aria-label="Share trade show" style="position:static;box-shadow:none"><i class="fa fa-share-square-o"></i></button>${site?`<a class="btn btn-ticket" href="${site}" target="_blank" rel="noopener noreferrer">Official website</a>`:''}</div></div></div>
+    <div class="right"><span class="ts-stk-cal"></span><button class="star-btn" data-tsshare aria-label="Share trade show" style="position:static;box-shadow:none"><i class="fa fa-share-square-o"></i></button>${site?`<a class="btn btn-ticket" href="${site}" target="_blank" rel="noopener noreferrer">${e.website?'Official website':'Tickets'}</a>`:''}</div></div></div>
   <div class="ev-banner"><div class="blur" style="background:${imgBg?imgBg+',':''}linear-gradient(135deg,${pal[0]},${pal[1]})"></div><div class="main">${tsCoverHtml(art,true)}</div></div>
   <div class="ev-layout"><div>
     <nav class="crumbs ts-crumbs" aria-label="Breadcrumb"><a href="tradeshows.html">Trade shows</a><span>›</span>${cityQ&&cityQ!=='Online'?`<a href="tradeshows.html?city=${encodeURIComponent(cityQ)}">${esc(cityQ)}</a><span>›</span>`:''}<span aria-current="page">${esc(name)}</span></nav>
@@ -374,7 +460,7 @@ PAGES.tsevent.after = async () => {
     ${hostName?`<div class="ev-host"><span class="hav" style="background:${pal[1]};color:#fff">${esc(hostName[0])}</span>${esc(hostName)}</div>`:''}
     <div class="ev-actions" id="tsActs"></div>
     <div class="ev-sec"><h3>Date &amp; Location</h3>
-      <div class="ev-row"><i class="fa fa-calendar-o"></i><div>${dateLabel(e)}${days>1?` • ${days} days`:''}${e.cycle?`<div class="sub">Held ${esc(e.cycle)}</div>`:''}</div></div>
+      <div class="ev-row"><i class="fa fa-calendar-o"></i><div>${dateLabel(e)}${sNote&&!sLong?` • ${esc(sNote)}`:''}${sLong&&sNote?`<div class="sub">${esc(sNote)}</div>`:''}${hasSlotList(e)?`<div class="sub ts-slots">Dates: ${slotList(e)}</div>`:''}${e.cycle?`<div class="sub">Held ${esc(e.cycle)}</div>`:''}</div></div>
       ${e.start&&e.precision==='day'?'<button class="link-btn" data-tsics>Add to Calendar <i class="fa fa-angle-down"></i></button>':''}
       <div class="ev-row"><i class="fa fa-map-marker"></i><div>${e.venue&&e.venue!=='Online'?`<div>${esc(e.venue)}</div><div class="sub">${esc(e.address||pl)}</div>`:`<div>${esc(e.address||pl||e.venue||'Venue to be announced')}</div>`}</div></div>
       ${mapUrl?`<a class="link-btn" href="${mapUrl}" target="_blank" rel="noopener noreferrer">View on map <i class="fa fa-map-o"></i></a>`:''}</div>
@@ -397,15 +483,15 @@ PAGES.tsevent.after = async () => {
   </div>
   <aside>
     <div class="side-card"><div class="reserve-top">Reserve your spot<span class="icons"><span class="ts-side-cal"></span><button data-tsshare aria-label="Share trade show"><i class="fa fa-share-square-o"></i></button></span></div>
-      ${site?`<a class="btn btn-ticket btn-block" href="${site}" target="_blank" rel="noopener noreferrer" style="height:40px">Tickets</a>`:''}
-      <div class="ts-side-when"><i class="fa fa-calendar-o"></i><div><b>${dateLabel(e)}</b>${when?`<span>${when}</span>`:''}</div></div>
+      ${site?`<a class="btn btn-ticket btn-block" href="${site}" target="_blank" rel="noopener noreferrer" style="height:40px">${e.website?'Tickets':`Tickets on ${esc(lst.label)}`}</a>`:''}
+      <div class="ts-side-when"><i class="fa fa-calendar-o"></i><div><b>${dateLabel(e)}</b>${sLong&&sNote?`<span>${esc(sNote)}</span>`:when?`<span>${when}</span>`:''}</div></div>
       <div class="ts-side-when"><i class="fa fa-map-marker"></i><div><b>${esc(e.venue&&e.venue!=='Online'?e.venue:pl||e.venue||'Venue TBA')}</b>${e.venue&&e.venue!=='Online'&&pl?`<span>${esc(pl)}</span>`:''}</div></div>
       <div class="going">${faces}<a href="#" data-tsgoing>See who's going <i class="fa fa-long-arrow-right"></i></a></div>
       <b style="color:var(--head);font-size:14px">Are you going?</b><p class="muted" style="margin:6px 0 0">Join ${esc(inds[0]?inds[0].toLowerCase()+' professionals':'visitors')}${cityQ&&cityQ!=='Online'?' in '+esc(cityQ):''} attending this show</p>
       <div class="ask-ai"><i class="fa fa-magic"></i> Ask AI if this show suits you</div>
       <div class="ai-row"><a href="https://chatgpt.com/?q=${encodeURIComponent(aiQ)}" target="_blank" rel="noopener noreferrer"><i class="fa fa-comments-o"></i> ChatGPT</a><a href="https://www.google.com/search?udm=50&q=${encodeURIComponent(aiQ)}" target="_blank" rel="noopener noreferrer"><i class="fa fa-google"></i> Google AI</a></div></div>
     <div class="side-card"><h3>Host Details</h3>${hostName?`<div class="host-mini"><span class="hav" style="background:${pal[0]};color:#fff">${esc(hostName[0])}</span>${esc(hostName)}</div>`:'<p class="muted" style="margin:6px 0 0">The organiser hasn’t been listed yet.</p>'}
-      <div class="host-btns">${site?`<a class="btn btn-outline" href="${site}" target="_blank" rel="noopener noreferrer"><i class="fa fa-globe"></i> Website</a>`:''}<button class="btn btn-outline" data-boost="${e.id}" data-boost-kind="tradeshow" data-boost-title="${esc(name)}"><i class="fa fa-rocket"></i> Promote</button></div></div>
+      <div class="host-btns">${site?`<a class="btn btn-outline" href="${site}" target="_blank" rel="noopener noreferrer"><i class="fa fa-globe"></i> ${siteLbl}</a>`:''}<button class="btn btn-outline" data-boost="${e.id}" data-boost-kind="tradeshow" data-boost-title="${esc(name)}"><i class="fa fa-rocket"></i> Promote</button></div></div>
     ${cityQ&&cityQ!=='Online'?`<div class="side-card"><h3>More in ${esc(cityQ)}</h3>
       <a class="btn btn-outline btn-block" href="tradeshows.html?city=${encodeURIComponent(cityQ)}" style="height:34px;font-weight:400;margin-top:10px">Trade shows in ${esc(cityQ)} ↗</a>
       ${inds[0]?`<a class="btn btn-outline btn-block" href="tradeshows.html?industry=${encodeURIComponent(inds[0])}" style="height:34px;font-weight:400;margin-top:8px">More ${esc(inds[0])} shows ↗</a>`:''}</div>`:''}

@@ -360,7 +360,7 @@ body:not(.x) .cat-tile:not(.all){filter:saturate(.9)}
 /* ---------- organiser / marketing pages ---------- */
 .mk-nav{background:rgba(16,16,16,.72);backdrop-filter:blur(14px);border:0;height:70px}
 .mk-nav nav{color:#fff;font-weight:400;font-size:15px}
-.mk-nav .logo img{height:34px}
+.mk-nav .logo img{height:34px;width:auto}
 body[data-page="promote"],body[data-page="ticketing"]{padding-top:0}
 .mk-hero h1{font-weight:400;letter-spacing:-.045em;font-size:clamp(44px,5.6vw,92px);line-height:.98}
 .mk-hero h1 .blue,.center-h h2 .blue{color:var(--accent)}
@@ -538,6 +538,8 @@ body[data-page="promote"],body[data-page="ticketing"]{padding-top:0}
 .tr-img{position:relative;flex:none;display:block;width:120px;aspect-ratio:2/1;border-radius:10px;overflow:hidden;background:var(--bg-2)}
 .tr-img .cover-t{font-size:clamp(9px,9cqi,14px)}
 @media (max-width:560px){ .tr-img{display:none} }
+.ts-filters.ts-loading select{opacity:.55;cursor:progress}
+.ts-wait{padding:40px 0}
 .ts-ph-note{margin:10px 0 0;font-size:12.5px}
 #tsPage .ai-row a:hover{border-color:var(--accent);color:var(--accent)}
 .ts-tag{background:rgba(255,255,255,.06);color:var(--text);border-radius:999px}
@@ -1252,3 +1254,6 @@ main > .wrap:last-child{padding-bottom:clamp(56px,7vw,96px)}
   .ftr .bottom .wrap{row-gap:8px;padding-top:16px;padding-bottom:16px}
   .ftr .bottom .wrap>span{flex-basis:100%} /* copyright on its own line; legal links and back-to-top share the next */
 }
+/* long ranges: what the dates really mean ("Meets twice a year · dates TBA", "Next: Sat 19 Dec"), on its own line */
+.tc-meta em.ts-sched{display:block;white-space:normal;font-style:normal;color:var(--accent);font-size:.92em;margin-top:2px}
+.ts-slots{line-height:1.6}

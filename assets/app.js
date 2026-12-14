@@ -55,8 +55,10 @@ function coverInk(a,b,c){
   if(contrast(want,bg)>=4.5) return {ink:c,shadow:lum(bg)<.35};
   return lum(bg)>.3 ? {ink:'#141414',shadow:false} : {ink:'#ffffff',shadow:true};
 }
+/* Luma pictures come as the organiser's full upload (one was 2.5 MB); its image CDN serves a card-sized copy */
+const smallImg=(u,w)=>/^https:\/\/images\.lumacdn\.com\/(?!cdn-cgi\/)/.test(u||'')?u.replace('images.lumacdn.com/',`images.lumacdn.com/cdn-cgi/image/format=auto,fit=cover,dpr=2,quality=75,width=${w}/`):u;
 function cover(e, big){
-  if(e.image) return `<div class="cover ${big?'cover-big':''}" style="padding:0;background:#ddd"><img src="${esc(e.image)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"></div>`;
+  if(e.image) return `<div class="cover ${big?'cover-big':''}" style="padding:0;background:#ddd"><img src="${esc(smallImg(e.image,big?900:420))}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover"></div>`;
   const [a,b,c] = e.pal;
   const words = e.title.split(' ');
   const t1 = words.slice(0,Math.ceil(words.length/2)).join(' '), t2 = words.slice(Math.ceil(words.length/2)).join(' ');
@@ -75,7 +77,7 @@ function card(e, ref, why){
   if(e.live){ // real event (collected by the scanner): open its page in our Trade Shows list, never the site it came from
     const href=L.tsSrc(e.url);
     return `<li class="ev-card">
-    <a class="ev-thumb" href="${href}">${cover(e)}${e.status!=='scheduled'?`<span class="ev-badge">${esc(e.status)}</span>`:''}</a>
+    <a class="ev-thumb" href="${href}" aria-label="${esc(e.title)}">${cover(e)}${e.status!=='scheduled'?`<span class="ev-badge">${esc(e.status)}</span>`:''}</a>
     <div class="ev-meta">
       <div class="ev-date"><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)}${e.time?' • '+e.time:''}${e.end&&+e.end!==+e.date?' – '+fmtDate(e.end):''}</div>
       <h3><a href="${href}">${esc(e.title)}</a></h3>
@@ -85,7 +87,7 @@ function card(e, ref, why){
   }
   const badge = e.pick?'<span class="ev-badge pick">Editor\'s pick</span>':e.featured?'<span class="ev-badge">Featured</span>':e.trending?'<span class="ev-badge">Trending</span>':'';
   return `<li class="ev-card">
-    <a class="ev-thumb" href="${L.ev(e.id)}">${cover(e)}${badge}${e.off?`<span class="ev-off">${e.off}% Off</span>`:''}</a>
+    <a class="ev-thumb" href="${L.ev(e.id)}" aria-label="${esc(e.title)}">${cover(e)}${badge}${e.off?`<span class="ev-off">${e.off}% Off</span>`:''}</a>
     <button class="star-btn ${s?'on':''}" data-save="${e.id}" aria-label="Save event"><i class="fa fa-star${s?'':'-o'}"></i></button>
     <div class="ev-meta">${why||''}
       <div class="ev-date"><i class="fa fa-calendar-o"></i> ${fmtDate(e.date)} • ${e.time}${e.more?` <span class="more">+ ${e.more} more</span>`:''}</div>
@@ -105,10 +107,11 @@ let tsPromise=null, tsCache=null;
 /* compact record (tradeshows.json / bucket files) -> show object */
 const tsDecode=(x,today=new Date().toISOString().slice(0,10))=>x.name?{...x,past:(x.end||x.start||'9')<today&&x.precision!=='month'}:({
   id:x.i,name:x.n,start:x.s||null,end:x.e||null,precision:x.p==='m'?'month':'day',city:x.ci||null,country:x.co||null,venue:x.v||null,
-  industries:x.in||null,organizer:x.o||null,website:x.w||null,cycle:x.cy||null,status:x.st||'scheduled',past:!!x.x,firstSeen:x.f,lastSeen:x.l,
+  industries:x.in||null,organizer:x.o||null,website:x.w||null,cycle:x.cy&&!/^(unknown|n\/?a|none|-)$/i.test(x.cy)?x.cy:null,status:x.st||'scheduled',past:!!x.x,firstSeen:x.f,lastSeen:x.l,
+  dates:x.dt||null,dateCount:x.dn||null,schedule:x.sc||null,   // long ranges: next real dates / what the listing says about them
   sources:(x.so||[]).map(s=>({source:s[0],label:TS_LABEL[s[0]]||s[0],url:s[1],calendar:s[2]||null,calendarId:s[3]||null})),
   ...(x.description!=null&&{description:x.description}),...(x.address!=null&&{address:x.address}),
-  ...(x.lat!=null&&{lat:x.lat,lng:x.lng}),...(x.image!=null&&{image:x.image})});
+  ...(x.lat!=null&&{lat:x.lat,lng:x.lng}),...(x.image!=null&&{image:x.image}),...(x.im&&{image:x.im})});   // im: picture URL in tradeshows-first.json
 function loadTradeshows(){
   if(tsPromise) return tsPromise;
   const today=new Date().toISOString().slice(0,10);
@@ -118,6 +121,13 @@ function loadTradeshows(){
   });
   tsPromise.catch(()=>{tsPromise=null});
   return tsPromise;
+}
+/* the first ~400 shows in list order (data/tradeshows-first.json, ~30 KB over the wire): enough for the Trade Shows page's
+   first screen while the full list downloads. Resolves null when the file is missing (older data) or the full list won the race. */
+function loadTradeshowsFirst(){
+  if(tsCache) return Promise.resolve(null);
+  const today=new Date().toISOString().slice(0,10);
+  return fetch('data/tradeshows-first.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>d&&!tsCache?{count:d.count,events:d.events.map(x=>tsDecode(x,today)).filter(tsLive)}:null).catch(()=>null);
 }
 /* one show's bucket file (~250 KB of the 100): long fields, plus the full record once the scanner has written it */
 const tsFiles={};   // each bucket file is fetched once per page
@@ -226,7 +236,7 @@ function renderHeader(){
   /* desktop: logo | nav | city, search, account, eventsPro, Create event
      tablet/phone (<=980px): logo | eventsPro, account, menu button — nav, search, city and Create event move into the drawer */
   h.innerHTML = `<div class="wrap">
-    <div class="hdr-left"><a class="logo" href="${L.home}" aria-label="Allura Events home"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a></div>
+    <div class="hdr-left"><a class="logo" href="${L.home}" aria-label="Allura Events home"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="119"></a></div>
     <nav class="hdr-nav" id="hdrNav" aria-label="Main">${nav.map(n=>`<a href="${n[1]}" class="${n[2]?'active':''}" ${n[2]?'aria-current="page"':''}>${n[0]}</a>`).join('')}</nav>
     <div class="hdr-right">
       <button class="city-btn" id="cityBtn"><i class="fa fa-map-marker"></i> <span class="cn">${esc(c.name)}</span> <i class="fa fa-angle-down"></i></button>
@@ -312,7 +322,7 @@ function renderFooter(){
      No second logo row, no repeat of the header's Create button, no giant wordmark. Every link from the old
      footer is still here: tools sit with the organiser links, company pages get their own column. */
   f.innerHTML=`<div class="wrap ftr-in">
-    <div class="ftr-brand"><a href="${L.home}"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a>
+    <div class="ftr-brand"><a href="${L.home}"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="119"></a>
       <p class="tag">Concerts, festivals and trade shows, from your neighbourhood to the world’s biggest convention halls.</p></div>
     <nav class="ftr-cols" aria-label="Footer">
       <div><h3>Discover</h3><ul>${li('Events for You',L.foryou)+li('Trade Shows & Expos','tradeshows.html')+li('Virtual Events','online.html')+li('My Calendar','calendar.html')+li('Get Event Updates','subscribe.html')}</ul></div>
@@ -401,13 +411,13 @@ P.home = ()=>{
   const near6 = [...others.filter(x=>x.country===c.country),...others.filter(x=>x.country!==c.country)].slice(0,6);
   const lbl=t=>`<div class="sec-label">${t}</div>`;
   const SLIDES=['hero-street','slide-skyline','slide-capital'];
-  return `<section class="hero hero-v2"><div class="hero-slides">${SLIDES.map((s,i)=>`<div class="hero-slide ${i?'':'is-active'}" style="background-image:url(assets/media/${s}.webp)"></div>`).join('')}</div><div class="hero-scrim"></div>
+  return `<section class="hero hero-v2"><div class="hero-slides">${SLIDES.map((s,i)=>{const u=`assets/media/${s}${matchMedia('(max-width: 900px)').matches?'-m':''}.webp`;return i?`<div class="hero-slide" data-bg="${u}"></div>`:`<div class="hero-slide is-active" style="background-image:url(${u})"></div>`}).join('')}</div><div class="hero-scrim"></div>
     <div class="hero-inner"><div class="hero-copy">
       <h1>Find your next <br><em>great event</em>, anywhere.</h1>
       <form class="hs" id="heroSearch" role="search" aria-label="Search events and trade shows">
         <div class="hs-main"><i class="fa fa-search" aria-hidden="true"></i><input name="q" id="hsQ" placeholder="Search concerts, trade shows, venues…" autocomplete="off" aria-label="What are you looking for?">
           <div class="hs-loc"><button type="button" class="hs-locbtn" id="hsLoc" aria-haspopup="dialog" aria-expanded="false" aria-label="Location"><i class="fa fa-map-marker"></i><span id="hsLocName">${esc(c.name)}</span><i class="fa fa-angle-down"></i></button><div class="hs-pop" id="hsPop" hidden></div></div>
-          <button class="hs-go" type="submit"><span>Search</span> <i class="fa fa-arrow-right"></i></button></div>      </form>
+          <button class="hs-go" type="submit" aria-label="Search"><span>Search</span> <i class="fa fa-arrow-right"></i></button></div>      </form>
       </div>
       <div class="hero-foot">
         <ul class="hero-stats" id="heroStats" aria-label="Allura Events in numbers">${[['tsN','Upcoming trade shows'],['ctyN','Countries'],['cityN','Cities'],['indN','Industries']].map(([id,l])=>`<li><b id="${id}">—</b><span>${l}</span></li>`).join('')}</ul>
@@ -518,7 +528,9 @@ P.home.after=()=>{
   // background slideshow (6 s per slide); the progress bars in the hero foot jump to a photo and restart the timer
   const sl=$$('.hero-slide'), dots=$$('.hero-dots button'); let i=0, timer;
   const go=n=>{i=(n+sl.length)%sl.length;sl.forEach((s,k)=>s.classList.toggle('is-active',k===i));dots.forEach((d,k)=>{d.classList.toggle('is-active',k===i);d.setAttribute('aria-pressed',k===i)});clearInterval(timer);timer=setInterval(()=>go(i+1),6000)};
-  dots.forEach((d,k)=>d.onclick=()=>go(k)); go(0);
+  const later=()=>sl.forEach(s=>{if(s.dataset.bg){s.style.backgroundImage=`url(${s.dataset.bg})`;delete s.dataset.bg}});
+  if(document.readyState==='complete') setTimeout(later,1500); else addEventListener('load',()=>setTimeout(later,1500),{once:true});
+  dots.forEach((d,k)=>d.onclick=()=>{later();go(k)}); go(0);
   // hero numbers count up once the scan data arrives
   const countUp=(el,n)=>{
     if(!n||matchMedia('(prefers-reduced-motion: reduce)').matches){el.textContent=fmtN(n);return}
@@ -527,25 +539,22 @@ P.home.after=()=>{
     setTimeout(()=>{el.textContent=fmtN(n)},dur+60); // frames don't run while the page is occluded: always land on the real number
   };
   // upcoming trade shows teaser from the daily scan
-  loadTradeshows().then(d=>{
-    const t=new Date().toISOString().slice(0,10);
-    const list=d.events.filter(e=>e.precision==='day'&&e.start>=t).slice(0,6);
-    const up=d.events.filter(e=>!e.past), uniq=f=>new Set(up.map(f).filter(Boolean)).size;
+  /* data/tradeshows-home.json (~15 KB): the numbers, top countries and cities and the next shows, precomputed by the scanner,
+     so the home page doesn't download the full 6 MB list (that held the hero numbers, the page's largest paint, for ~50 s on mobile) */
+  fetch('data/tradeshows-home.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error('no data');return r.json()}).then(d=>{
+    const t=new Date().toISOString().slice(0,10), list=d.next.map(x=>tsDecode(x,t)).filter(e=>tsLive(e)&&e.start>=t).slice(0,6);
     const setN=(id,n)=>{const el=$('#'+id); if(el) countUp(el,n)};
-    setN('tsN',d.upcoming||up.length); setN('ctyN',uniq(e=>e.country)); setN('cityN',uniq(e=>String(e.city||'').split(/[,(]/)[0].trim().toLowerCase()));
-    setN('indN',new Set(up.flatMap(e=>(e.industries||'').split(', ')).filter(Boolean)).size);
-    const cc={}; up.forEach(e=>{if(e.country)cc[e.country]=(cc[e.country]||0)+1});
+    setN('tsN',d.count); setN('ctyN',d.countries); setN('cityN',d.cities); setN('indN',d.industries);
+    const cc=d.cc||{};
     /* popular = most upcoming trade shows; both lists lead with the USA */
-    const US='USA', row=(href,i,name,sub,n)=>`<li><a href="${href}"><span class="cx-n">${String(i+1).padStart(2,'0')}</span><span class="cx-name">${esc(name)}${sub?`<small>${esc(sub)}</small>`:''}</span><span class="cx-c">${fmtN(n)} trade shows</span><i class="fa fa-angle-right" aria-hidden="true"></i></a></li>`;
+const US='USA', row=(href,i,name,sub,n)=>`<li><a href="${href}"><span class="cx-n">${String(i+1).padStart(2,'0')}</span><span class="cx-name">${esc(name)}${sub?`<small>${esc(sub)}</small>`:''}</span><span class="cx-c">${fmtN(n)} trade shows</span><i class="fa fa-angle-right" aria-hidden="true"></i></a></li>`;
     const topC=Object.entries(cc).sort((a,b)=>(b[0]===US)-(a[0]===US)||b[1]-a[1]).slice(0,6);
-    const isUS=c=>/^(usa|us|united states( of america)?)$/i.test(String(c||'').trim());
-    const ct={}; up.forEach(e=>{const k=String(e.city||'').toLowerCase().split(/[,(]/)[0].trim(); if(!/\p{L}/u.test(k))return; const cn=isUS(e.country)?US:(e.country||''), o=(ct[k+'|'+cn] ||= {n:0,label:e.city.split(/[,(]/)[0].trim(),country:cn,raw:e.country}); o.n++});
-    const cities=Object.values(ct).sort((a,b)=>b.n-a.n), usC=cities.filter(x=>x.country===US).slice(0,3), intl=cities.filter(x=>x.country!==US).slice(0,6-usC.length);
+    const cities=d.topCities||[], usC=cities.filter(x=>x.country===US).slice(0,3), intl=cities.filter(x=>x.country!==US).slice(0,6-usC.length);
     const topCity=[...usC,...intl];
     if(topCity.length) $('#homeCityList').innerHTML=topCity.map((x,i)=>row(`tradeshows.html?city=${encodeURIComponent(x.label)}${x.country&&x.country!==US?`&country=${encodeURIComponent(x.raw)}`:''}`,i,x.label,x.country,x.n)).join('');
     if(topC.length){ $('#homeCountryList').innerHTML=topC.map(([k,n],i)=>row(`tradeshows.html?country=${encodeURIComponent(k)}`,i,k,'',n)).join(''); $('#homeCountryAll').firstChild.textContent=`All ${fmtN(Object.keys(cc).length)} countries `; $('#homeCountries').hidden=false; }
     $('#homeTs').innerHTML=list.map(tsRow).join('')||'<div class="empty">Trade show data appears after the first scan.</div>';
-    $('#homeTs').closest('section').querySelector('.sec-title').firstChild.textContent=`${fmtN(d.upcoming||d.events.filter(e=>!e.past).length)} upcoming trade shows & expos `;
+    $('#homeTs').closest('section').querySelector('.sec-title').firstChild.textContent=`${fmtN(d.count)} upcoming trade shows & expos `;
   }).catch(()=>{$('#homeTs').closest('section').remove();$('#heroStats')?.remove()});
 };
 function filterEvents(list, date, price, sort){
@@ -840,7 +849,7 @@ P.pricing.after=()=>{
 };
 
 /* ---------- marketing pages ---------- */
-const mkNav=(extra)=>`<header class="mk-nav"><div class="wrap"><a class="logo" href="${L.home}"><img src="assets/brand/allura-events-logo-light.png" alt="Allura Events"></a><nav>${extra}</nav></div></header>`;
+const mkNav=(extra)=>`<header class="mk-nav"><div class="wrap"><a class="logo" href="${L.home}"><img src="assets/brand/allura-events-logo-light.webp" alt="Allura Events" width="490" height="119"></a><nav>${extra}</nav></div></header>`;
 P.promote=()=>mkNav(`<a href="#" data-signin>Sign In</a><a href="${L.create}">Create Events</a><a class="btn btn-primary" href="contact.html" style="height:36px;font-size:13px">Schedule a Free Call</a>`)+
  `<section class="mk-hero"><div class="wrap"><div><h1>Get Your Event Seen by the Right People.</h1><p>We don't just list — we ensure your event reaches the audience most likely to attend.</p>
    <div style="display:flex;gap:14px;align-items:center"><a class="btn btn-dark btn-lg" href="${L.create}" style="border-radius:3px">Boost Visibility</a>${faces(3)}<span style="font-size:12px">10k+ success stories</span></div></div>
@@ -1021,7 +1030,7 @@ P.info=()=>{const k=qs.get('p');const d=INFO[k]||INFO['blog'];document.title=d[0
   <section class="sec" style="padding-bottom:70px"><div class="cta-band"><h2>${d[0]}</h2><p>${d[1]}</p><a class="btn btn-white btn-lg" href="${d[4]}">${d[3]}</a></div></section></div>`};
 
 /* expose shared helpers for page modules (tradeshows.js) */
-window.AEUI = { $, $$, esc, fmtN, modal, closeModal, toast, store, qs, EXT, loadTradeshows, tsDetail, tsOne, tsFile, tsImg, tsName, tsRow, tsLive, isLive, tsShownSources, TS_HIDDEN_SRC,
+window.AEUI = { $, $$, esc, fmtN, modal, closeModal, toast, store, qs, EXT, loadTradeshows, loadTradeshowsFirst, tsDetail, tsOne, tsFile, tsImg, tsName, tsRow, tsLive, isLive, tsShownSources, TS_HIDDEN_SRC,
   requireAuth, authModal, user, L, grid, card, cover, fmtDate, currentCity, cityOf, renderHeader };
 
 /* ---------- boot ---------- */

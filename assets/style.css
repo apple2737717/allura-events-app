@@ -656,3 +656,13 @@ h1,h2,h3,h4{color:var(--head);margin:0}
   .cal-cell{min-height:64px;padding:3px}.cal-pill{display:none}
   .cal-cell.has::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--link);margin:2px auto 0}
 }
+
+/* trade shows: page-by-page navigation (replaces infinite scroll) */
+.ts-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin:36px 0 10px}
+.ts-pg-nums{display:flex;align-items:center;gap:6px}
+.ts-pager button{font:inherit;cursor:pointer;min-width:40px;height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;transition:background .15s,border-color .15s}
+.ts-pager button:hover:not(:disabled){border-color:var(--accent,#c9a227)}
+.ts-pager .ts-pg-n.on{background:var(--accent,#c9a227);border-color:var(--accent,#c9a227);color:#111;font-weight:600}
+.ts-pager button:disabled{opacity:.35;cursor:default}
+.ts-pg-gap{opacity:.5;padding:0 2px}
+.ts-pg-info{flex-basis:100%;text-align:center;font-size:13px;opacity:.65}
