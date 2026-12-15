@@ -21,15 +21,15 @@
     }
   },
   "errors": [],
-  "upcoming": 82895,
-  "exported": 82895,
-  "totalEvents": 82895,
+  "upcoming": 78857,
+  "exported": 82899,
+  "totalEvents": 82899,
   "listingsBySource": {
     "allevents": 51727,
     "auma": 4403,
     "bvents": 2287,
     "eventseye": 18790,
-    "luma": 8044,
+    "luma": 8048,
     "tradegov": 18,
     "tsnn": 4931
   }

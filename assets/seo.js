@@ -66,7 +66,8 @@ if(page==='event'){
 const title = clean(document.title);
 meta('name','description',desc);
 link('canonical',canonical);
-meta('name','robots', NOINDEX.includes(page) ? 'noindex, follow' : 'index, follow, max-image-preview:large');
+const gone = page==='event' && document.querySelector('#app .gone');   // an event that isn't listed any more
+meta('name','robots', NOINDEX.includes(page) || gone ? 'noindex, follow' : 'index, follow, max-image-preview:large');
 meta('property','og:title',title);
 meta('property','og:description',desc);
 meta('property','og:url',canonical);
@@ -80,7 +81,10 @@ meta('name','twitter:image:alt',NAME+' – events, festivals and trade shows nea
 /* schema.org Event for a demo event */
 function eventLd(e, url){
   const off={'@type':'Offer',url,price:String(e.price||0),priceCurrency:e.currency||'USD',availability:'https://schema.org/InStock'};
-  return {'@type':'Event',name:e.title,url,startDate:e.date,eventStatus:'https://schema.org/EventScheduled',
+  // local date and time, as on the page ("2026-12-18T19:00"): the date alone in UTC can be a day off
+  const d=new Date(e.date), [,h,m,ap]=String(e.time||'').match(/^(\d+):(\d\d) ?(AM|PM)/i)||[], two=n=>String(n).padStart(2,'0');
+  const start=`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}`+(h?`T${two(h%12+(/pm/i.test(ap)?12:0))}:${m}`:'');
+  return {'@type':'Event',name:e.title,url,startDate:start,eventStatus:'https://schema.org/EventScheduled',
     eventAttendanceMode:'https://schema.org/OfflineEventAttendanceMode',image:[IMG],
     description:`${e.title} at ${e.venue}, ${e.cityName}.`,
     location:{'@type':'Place',name:e.venue,address:{'@type':'PostalAddress',streetAddress:e.address||e.venue,addressLocality:e.cityName,addressCountry:e.country}},
@@ -111,26 +115,24 @@ if(page==='home'){
   const faqs=[...document.querySelectorAll('#app .faq details')].map(d=>[clean(d.querySelector('summary')?.textContent),clean(d.querySelector('p')?.textContent)]).filter(f=>f[0]&&f[1]);
   if(faqs.length) ld({'@context':'https://schema.org','@type':'FAQPage',mainEntity:faqs.map(f=>({'@type':'Question',name:f[0],acceptedAnswer:{'@type':'Answer',text:f[1]}}))});
 }else if(!NOINDEX.includes(page)){
-  /* city and category pages are gone, so every crumb trail is Home > this page */
+  /* city and category pages are gone, so every crumb trail is Home > this page. A trade show's page adds its own (tradeshows.js) */
   const crumbs=[{name:'Home',url:SITE+'/'}];
   crumbs.push({name:h1||title.replace(/\s*\|\s*Allura Events$/,''),url:canonical});
-  ld({'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:crumbs.map((c,i)=>({'@type':'ListItem',position:i+1,name:c.name,item:c.url}))});
+  if(!/^ts-\d+$/.test(qs.get('id')||'')) ld({'@context':'https://schema.org','@type':'BreadcrumbList',itemListElement:crumbs.map((c,i)=>({'@type':'ListItem',position:i+1,name:c.name,item:c.url}))});
 
   /* rich-result data for the page's main content */
   const live=e=>new Date(e.date)>=new Date(Date.now()-864e5);
   if(page==='event'){
     const e=(AE.EVENTS||[]).find(x=>x.id===qs.get('id'));
     if(e) ld({'@context':'https://schema.org',...eventLd(e,canonical)});
-  }else if(page==='tradeshows' && window.AEUI && window.AEUI.loadTradeshows){
-    /* wait until the page has loaded: the page starts the full 17-piece list itself after its first paint, and this then
-       shares it. Asking for it straight away (as this did) put ~0.5–1.5 s of work ahead of the page's first paint. */
-    const go=()=>window.AEUI.loadTradeshows().then(d=>{
-      const today=new Date().toISOString().slice(0,10);
-      const list=d.events.filter(t=>!t.past&&t.start&&t.precision!=='month'&&t.start>=today).sort((a,b)=>a.start<b.start?-1:1).slice(0,20);
+  }else if(page==='tradeshows' && window.AEUI && window.AEUI.tsFirst){
+    /* 20 coming trade shows, from the small file the page itself is drawn from (not the 4 MB list) */
+    window.AEUI.tsFirst().then(f=>{
+      const d=new Date(), today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      const list=f?(f.soon||f.events).filter(x=>x.s&&x.p!=='m'&&x.s>=today).slice(0,20).map(x=>window.AEUI.tsDecode(x)):[];
       if(list.length) ld({'@context':'https://schema.org','@type':'ItemList',name:'Upcoming trade shows and expos',
         itemListElement:list.map((t,i)=>({'@type':'ListItem',position:i+1,item:showLd(t)}))});
     }).catch(()=>{});
-    document.readyState==='complete'?setTimeout(go,1000):addEventListener('load',()=>setTimeout(go,1000),{once:true});
   }
 }
 }

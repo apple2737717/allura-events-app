@@ -44,10 +44,11 @@ AE.CAT_DEFS = {
   'kids-family':  {name:'Kids & Family',  emo:'🧸', kw:['family','kids','princess','ball','santa','carnival','fun run','lantern','tree lighting','bazaar']},
 };
 AE.matchCat = (e, slug) => {
-  const d = AE.CAT_DEFS[slug]; if (!d) return e.cat === slug;
+  const own = e.cats || [e.cat];   // an event made on the Create event page can have several categories
+  const d = AE.CAT_DEFS[slug]; if (!d || own.includes(slug)) return own.includes(slug);
   if (d.online) return e.city === 'online';
   const t = (e.title + ' ' + e.venue).toLowerCase();
-  return (d.cats || []).includes(e.cat) || (d.kw || []).some(k => t.includes(k));
+  return (d.cats || []).some(c => own.includes(c)) || (d.kw || []).some(k => t.includes(k));
 };
 AE.NAV_CATS = [
   {name:'All', slug:''},
@@ -63,39 +64,39 @@ AE.NAV_CATS = [
 ];
 
 AE.CITIES = [
-  {slug:'new-york',name:'New York',country:'United States',count:31075,emo:'🗽',sky:'linear-gradient(180deg,#f7b267,#f4845f 55%,#3d405b)'},
-  {slug:'london',name:'London',country:'United Kingdom',count:28410,emo:'🎡',sky:'linear-gradient(180deg,#8ecae6,#5fa8d3 55%,#264653)'},
-  {slug:'toronto',name:'Toronto',country:'Canada',count:12902,emo:'🍁',sky:'linear-gradient(180deg,#a8dadc,#457b9d 60%,#1d3557)'},
-  {slug:'chicago',name:'Chicago',country:'United States',count:14388,emo:'🌆',sky:'linear-gradient(180deg,#bde0fe,#a2d2ff 50%,#4a6fa5)'},
-  {slug:'philadelphia',name:'Philadelphia',country:'United States',count:7706,emo:'🔔',sky:'linear-gradient(180deg,#ffd6a5,#e76f51)'},
-  {slug:'baltimore',name:'Baltimore',country:'United States',count:4450,emo:'⚓',sky:'linear-gradient(180deg,#caf0f8,#0077b6)'},
-  {slug:'brooklyn',name:'Brooklyn',country:'United States',count:5360,emo:'🌉',sky:'linear-gradient(180deg,#ffcad4,#9d4edd)'},
-  {slug:'bridgeport',name:'Bridgeport',country:'United States',count:1830,emo:'⛵',sky:'linear-gradient(180deg,#e0fbfc,#3d5a80)'},
-  {slug:'los-angeles',name:'Los Angeles',country:'United States',count:22540,emo:'🌴',sky:'linear-gradient(180deg,#ffbe0b,#fb5607)'},
-  {slug:'san-francisco',name:'San Francisco',country:'United States',count:11210,emo:'🌁',sky:'linear-gradient(180deg,#ffc8dd,#cdb4db)'},
-  {slug:'austin',name:'Austin',country:'United States',count:8120,emo:'🎸',sky:'linear-gradient(180deg,#ffe5b4,#e76f51)'},
-  {slug:'miami',name:'Miami',country:'United States',count:9033,emo:'🏖️',sky:'linear-gradient(180deg,#90e0ef,#ff70a6)'},
-  {slug:'paris',name:'Paris',country:'France',count:17650,emo:'🗼',sky:'linear-gradient(180deg,#fcd5ce,#b5838d)'},
-  {slug:'berlin',name:'Berlin',country:'Germany',count:13004,emo:'🐻',sky:'linear-gradient(180deg,#d8e2dc,#6c757d)'},
-  {slug:'sydney',name:'Sydney',country:'Australia',count:10220,emo:'🦘',sky:'linear-gradient(180deg,#a0c4ff,#3a86ff)'},
-  {slug:'dubai',name:'Dubai',country:'United Arab Emirates',count:6380,emo:'🏙️',sky:'linear-gradient(180deg,#ffe8d6,#cb997e)'},
-  {slug:'singapore',name:'Singapore',country:'Singapore',count:7410,emo:'🦁',sky:'linear-gradient(180deg,#d0f4de,#38a3a5)'},
-  {slug:'mumbai',name:'Mumbai',country:'India',count:11800,emo:'🌊',sky:'linear-gradient(180deg,#ffd166,#ef476f)'},
-  {slug:'ahmedabad',name:'Ahmedabad',country:'India',count:5120,emo:'🪁',sky:'linear-gradient(180deg,#fff3b0,#e09f3e)'},
+  {slug:'new-york',ll:[40.758,-73.9855],name:'New York',country:'United States',count:31075,emo:'🗽',sky:'linear-gradient(180deg,#f7b267,#f4845f 55%,#3d405b)'},
+  {slug:'london',ll:[51.5074,-0.1278],name:'London',country:'United Kingdom',count:28410,emo:'🎡',sky:'linear-gradient(180deg,#8ecae6,#5fa8d3 55%,#264653)'},
+  {slug:'toronto',ll:[43.6532,-79.3832],name:'Toronto',country:'Canada',count:12902,emo:'🍁',sky:'linear-gradient(180deg,#a8dadc,#457b9d 60%,#1d3557)'},
+  {slug:'chicago',ll:[41.8781,-87.6298],name:'Chicago',country:'United States',count:14388,emo:'🌆',sky:'linear-gradient(180deg,#bde0fe,#a2d2ff 50%,#4a6fa5)'},
+  {slug:'philadelphia',ll:[39.9526,-75.1652],name:'Philadelphia',country:'United States',count:7706,emo:'🔔',sky:'linear-gradient(180deg,#ffd6a5,#e76f51)'},
+  {slug:'baltimore',ll:[39.2904,-76.6122],name:'Baltimore',country:'United States',count:4450,emo:'⚓',sky:'linear-gradient(180deg,#caf0f8,#0077b6)'},
+  {slug:'brooklyn',ll:[40.65,-73.95],name:'Brooklyn',country:'United States',count:5360,emo:'🌉',sky:'linear-gradient(180deg,#ffcad4,#9d4edd)'},
+  {slug:'bridgeport',ll:[41.1792,-73.1894],name:'Bridgeport',country:'United States',count:1830,emo:'⛵',sky:'linear-gradient(180deg,#e0fbfc,#3d5a80)'},
+  {slug:'los-angeles',ll:[34.0522,-118.2437],name:'Los Angeles',country:'United States',count:22540,emo:'🌴',sky:'linear-gradient(180deg,#ffbe0b,#fb5607)'},
+  {slug:'san-francisco',ll:[37.7749,-122.4194],name:'San Francisco',country:'United States',count:11210,emo:'🌁',sky:'linear-gradient(180deg,#ffc8dd,#cdb4db)'},
+  {slug:'austin',ll:[30.2672,-97.7431],name:'Austin',country:'United States',count:8120,emo:'🎸',sky:'linear-gradient(180deg,#ffe5b4,#e76f51)'},
+  {slug:'miami',ll:[25.7617,-80.1918],name:'Miami',country:'United States',count:9033,emo:'🏖️',sky:'linear-gradient(180deg,#90e0ef,#ff70a6)'},
+  {slug:'paris',ll:[48.8566,2.3522],name:'Paris',country:'France',count:17650,emo:'🗼',sky:'linear-gradient(180deg,#fcd5ce,#b5838d)'},
+  {slug:'berlin',ll:[52.52,13.405],name:'Berlin',country:'Germany',count:13004,emo:'🐻',sky:'linear-gradient(180deg,#d8e2dc,#6c757d)'},
+  {slug:'sydney',ll:[-33.8688,151.2093],name:'Sydney',country:'Australia',count:10220,emo:'🦘',sky:'linear-gradient(180deg,#a0c4ff,#3a86ff)'},
+  {slug:'dubai',ll:[25.2048,55.2708],name:'Dubai',country:'United Arab Emirates',count:6380,emo:'🏙️',sky:'linear-gradient(180deg,#ffe8d6,#cb997e)'},
+  {slug:'singapore',ll:[1.3521,103.8198],name:'Singapore',country:'Singapore',count:7410,emo:'🦁',sky:'linear-gradient(180deg,#d0f4de,#38a3a5)'},
+  {slug:'mumbai',ll:[19.076,72.8777],name:'Mumbai',country:'India',count:11800,emo:'🌊',sky:'linear-gradient(180deg,#ffd166,#ef476f)'},
+  {slug:'ahmedabad',ll:[23.0225,72.5714],name:'Ahmedabad',country:'India',count:5120,emo:'🪁',sky:'linear-gradient(180deg,#fff3b0,#e09f3e)'},
   {slug:'online',name:'Online',country:'Worldwide',count:4200,emo:'💻',sky:'linear-gradient(180deg,#cdb4db,#5e60ce)'},
 ];
 
 AE.COUNTRIES = {
-  'United States':['New York','Los Angeles','Chicago','Houston','Philadelphia','San Francisco','Austin','Miami','Seattle','Boston','Baltimore','Brooklyn','Bridgeport'],
+  'United States':['New York','Los Angeles','Chicago','Houston','Philadelphia','San Francisco','Austin','Miami','Seattle','Boston','Baltimore','Brooklyn'],
   'United Kingdom':['London','Edinburgh','Glasgow','Manchester','Liverpool','Birmingham','Bristol','Leeds','Brighton'],
   'Canada':['Toronto','Vancouver','Montreal','Calgary','Edmonton','Ottawa','Winnipeg','Victoria','Halifax'],
   'Germany':['Berlin','Hamburg','Munich','Cologne','Frankfurt','Dresden','Stuttgart','Leipzig','Bremen'],
   'France':['Paris','Lyon','Toulouse','Bordeaux','Lille','Strasbourg','Montpellier','Nantes','Marseille'],
-  'Ireland':['Dublin','Cork','Galway','Limerick','Kildare','Sligo','Waterford'],
+  'Ireland':['Dublin','Cork','Galway'],
   'Spain':['Barcelona','Madrid','Valencia','Seville','Malaga','Granada','Bilbao'],
-  'India':['Mumbai','Delhi','Bangalore','Ahmedabad','Pune','Hyderabad','Kolkata','Chennai'],
+  'India':['Mumbai','New Delhi','Bangalore','Ahmedabad','Pune','Hyderabad','Kolkata','Chennai'],
   'Australia':['Sydney','Melbourne','Brisbane','Perth','Adelaide','Canberra','Hobart'],
-  'Netherlands':['Amsterdam','Rotterdam','Utrecht','Eindhoven','The Hague','Groningen'],
+  'Netherlands':['Amsterdam','Rotterdam','Utrecht','The Hague','Groningen'],
 };
 AE.FLAGS = [['🇺🇸','United States'],['🇬🇧','United Kingdom'],['🇨🇦','Canada'],['🇫🇷','France'],['🇩🇪','Germany'],['🇧🇷','Brazil'],['🇳🇱','Netherlands'],['🇦🇺','Australia'],['🇪🇸','Spain'],['🇫🇮','Finland'],['🇦🇹','Austria'],['🇿🇦','South Africa'],['🇮🇳','India'],['🇵🇱','Poland'],['🇳🇿','New Zealand'],['🇨🇭','Switzerland'],['🇳🇴','Norway'],['🇧🇪','Belgium'],['🇮🇹','Italy']];
 AE.FOOTER_COUNTRIES = ['Argentina','Australia','Brazil','Belgium','Canada','France','Germany','India','Ireland','Italy','Malaysia','Mexico','Netherlands','South Africa','Spain','Singapore','United Kingdom','United States'];
